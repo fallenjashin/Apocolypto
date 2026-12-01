@@ -215,7 +215,7 @@ func _build_mother() -> void:
 
 func _animate_mother(s: float) -> void:
 	var low := Level.GROUND_Y - 32.0          # fully underground
-	var high := Level.GROUND_Y + 22.0         # towers over the skyline
+	var high := Level.GROUND_Y + Level.EXTRA_H + 22.0         # towers over the skyline
 	var y := low
 	if s >= MOTHER_RISE:
 		mother.visible = true
@@ -255,7 +255,7 @@ func _build_swarm() -> void:
 				target = Vector3(Level.HALF + 0.6, Level.GROUND_Y + size / 2, randf_range(-12, 12))   # our east wall
 			else:
 				target = Vector3(randf_range(-12, 12), Level.GROUND_Y + size / 2, -Level.HALF - 0.6)  # our north wall
-			top_y = Level.level_y(randi_range(1, Level.DEEPEST)) + 2.0
+			top_y = randf_range(Level.GROUND_Y + 8.0, -6.0)   # anywhere up our tall wall
 		else:
 			var b: Dictionary = targets[randi() % targets.size()]
 			var bp: Vector3 = b.pos

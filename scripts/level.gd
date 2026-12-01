@@ -6,13 +6,17 @@ extends RefCounted
 
 const HALF := 15.0          # building is 30 x 30 m
 const ROOF_HALF := 18.0     # the roof deck overhangs the walls: 36 x 36 m of camp
-const GROUND_Y := -18.6     # street level
 const FLOOR_H := 6.0        # floor-to-floor height
+## The buildings you can reach (ours and the zipline landmarks) are this many stories taller
+## than the original 18.6 m: the street sits lower, and the city skyline keeps its height.
+const STORIES_ADDED := 5
+const EXTRA_H := STORIES_ADDED * FLOOR_H
+const GROUND_Y := -18.6 - EXTRA_H     # street level
 const SLAB := 0.5
 const DEEPEST := 3
 const PEN_MIN := Vector3(6.0, -0.5, 6.0)
 const PEN_MAX := Vector3(13.0, 5.0, 13.0)
-const CRATER_POS := Vector3(95, -14, -70)
+const CRATER_POS := Vector3(95, GROUND_Y + 4.6, -70)
 ## The elevator on the roof: door middle (the cab extends west from here).
 const ROOF_CAB_FRONT := Vector3(12.0, 0.0, -4.0)
 
@@ -234,14 +238,16 @@ static func build(root: Node3D) -> void:
 ## The building seen from outside: just walls. What's inside the elevator is its own
 ## world (see Floors) and doesn't have to match.
 static func _shell(world: Node3D, wc: Color) -> void:
-	var h := -level_y(DEEPEST) - SLAB + 0.5
+	var h := -GROUND_Y - SLAB + 0.1
 	var cy := -SLAB - h / 2
 	box(world, Vector3(0, cy, -HALF - 0.25), Vector3(31, h, 0.5), wc)
 	box(world, Vector3(0, cy, HALF + 0.25), Vector3(31, h, 0.5), wc)
 	box(world, Vector3(-HALF - 0.25, cy, 0), Vector3(0.5, h, 31), wc)
 	box(world, Vector3(HALF + 0.25, cy, 0), Vector3(0.5, h, 31), wc)
 	box(world, Vector3(0, cy, 0), Vector3(HALF * 2, h, HALF * 2), wc.darkened(0.3))
-	for l in range(1, DEEPEST + 1):   # dark window bands so it still reads as floors
+	for l in range(1, int(-GROUND_Y / FLOOR_H)):   # dark window bands, one per story
+		if level_y(l) + 2.2 < GROUND_Y + 3.0:
+			break
 		for sgn in [-1.0, 1.0]:
 			box(world, Vector3(0, level_y(l) + 2.2, sgn * (HALF + 0.52)), Vector3(28, 1.4, 0.05), Color(0.05, 0.06, 0.1), false, Vector3.ZERO, 0.2)
 			box(world, Vector3(sgn * (HALF + 0.52), level_y(l) + 2.2, 0), Vector3(0.05, 1.4, 28), Color(0.05, 0.06, 0.1), false, Vector3.ZERO, 0.2)
@@ -520,7 +526,7 @@ static func _city(world: Node3D) -> void:
 				var lc := c + Vector3((lot % 2 - 0.5) * BLOCK / 2, 0, (lot / 2 - 0.5) * BLOCK / 2)
 				var w := rng.randf_range(10, 16)
 				var d := rng.randf_range(10, 16)
-				var h := rng.randf_range(12, 30) + rng.randf() * minf(dist, 200.0) * 0.3
+				var h := rng.randf_range(12, 30) + rng.randf() * minf(dist, 200.0) * 0.3 + EXTRA_H   # the skyline keeps its height
 				var pos := lc + Vector3(0, ground + 0.3 + h / 2, 0)
 				if _blocks_crater_view(pos, maxf(w, d)) or _near_site(pos, SITE_CLEAR):
 					continue
@@ -590,7 +596,7 @@ static func _city(world: Node3D) -> void:
 	world.add_child(glow)
 	glow.add_to_group("crater")
 	# A column of alien light rising out of the crater: the landmark you see from the roof.
-	box(world, crater_pos + Vector3(0, 60, 0), Vector3(3, 150, 3), Color(0.35, 1.0, 0.5), false, Vector3.ZERO, 4.0).add_to_group("crater")
+	box(world, crater_pos + Vector3(0, 100, 0), Vector3(3, 280, 3), Color(0.35, 1.0, 0.5), false, Vector3.ZERO, 4.0).add_to_group("crater")
 	var gl := OmniLight3D.new()
 	gl.position = crater_pos + Vector3(0, 12, 0)
 	gl.light_color = Color(0.4, 1.0, 0.5)

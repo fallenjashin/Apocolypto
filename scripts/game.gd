@@ -1801,6 +1801,11 @@ func _selftest() -> void:
 	new_run(0.1)
 	await get_tree().physics_frame
 	print("Sites and ziplines:")
+	_check(is_equal_approx(-Level.GROUND_Y, 18.6 + 5.0 * Level.FLOOR_H), "the buildings you can reach are 5 stories taller (%.1f m from roof to street)" % -Level.GROUND_Y)
+	var tall_ok := true
+	for b in Level.buildings:
+		tall_ok = tall_ok and b.pos.y + b.size.y / 2.0 > -30.0   # city towers still rise above street level + the old height
+	_check(tall_ok and Level.CRATER_POS.y < Level.GROUND_Y + 10.0, "the city skyline keeps its height and the crater sits on the street")
 	_check(Level.roof_cabs.size() == Level.SITES.size() and Level.roof_cab == Level.roof_cabs[0], "every site roof has its own elevator")
 	var pens_ok := true
 	for si in Level.SITES.size():

@@ -139,6 +139,10 @@ Clients send requests and the host validates them (for example, it checks that y
 - `--autotest-host` + `--autotest-join`: two real processes over the network. The client stuns and grabs, the host sees it,
   the delivery happens, and the client's ledger updates.
 
+## Taller buildings (build 14)
+
+- Our building and the three landmarks are 5 stories (30 m) taller: the street is now 48.6 m below the roof, and the city skyline keeps its old height. Tune it with `Level.STORIES_ADDED`.
+
 ## Sites, ziplines and the menu (build 13)
 
 - Three more roofs across the city, each level with ours and reached by zipline: **Mercy Hospital** (difficulty 2/4, pays x1.5), **Grand Mall** (3/4, x2.0) and **Skyline Amusement Park** (4/4, x3.0). Each has its own elevator, specimen pen and 3 floors that are bigger and Glimmer-heavier, plus more Stalkers (danger x1.3 / x1.7 / x2.2). The numbers live in `Level.SITES` and `Floors.LIST`.
