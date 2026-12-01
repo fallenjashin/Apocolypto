@@ -56,10 +56,8 @@ func _ready() -> void:
 	add_child(asteroid)
 	asteroid.global_position = start_pos
 	var rock := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 6
-	sm.height = 12
-	sm.material = Level.mat(Color(1.0, 0.55, 0.2), 6.0)
+	var sm := Textures.rock_mesh(6.0, 77, 0.28)
+	sm.surface_set_material(0, Textures.rock_material(Color(1.0, 0.5, 0.15), 8.0))   # still burning hot
 	rock.mesh = sm
 	asteroid.add_child(rock)
 	var glow := OmniLight3D.new()

@@ -172,8 +172,9 @@ static func mat(c: Color, emit := 0.0) -> StandardMaterial3D:
 	return m
 
 
+## `kind` picks the surface (see Textures.surface): "" is plain concrete grain.
 static func box(root: Node, center: Vector3, size: Vector3, color: Color, collide := true,
-		rot := Vector3.ZERO, emit := 0.0) -> Node3D:
+		rot := Vector3.ZERO, emit := 0.0, kind := "") -> Node3D:
 	var n: Node3D
 	if collide:
 		var sb := StaticBody3D.new()
@@ -188,7 +189,7 @@ static func box(root: Node, center: Vector3, size: Vector3, color: Color, collid
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
-	bm.material = mat(color, emit)
+	bm.material = Textures.surface(kind, color, emit)
 	mi.mesh = bm
 	if not collide:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -220,7 +221,7 @@ static func build(root: Node3D) -> void:
 	var floor_c := Color(0.32, 0.32, 0.34)
 	var wall_c := Color(0.5, 0.48, 0.45)
 	# The roof deck: the building's top plus an overhang.
-	box(world, Vector3(0, -SLAB / 2, 0), Vector3(HALF * 2, SLAB, HALF * 2), floor_c)
+	box(world, Vector3(0, -SLAB / 2, 0), Vector3(HALF * 2, SLAB, HALF * 2), floor_c, true, Vector3.ZERO, 0.0, "roof")
 	var extra := ROOF_HALF - HALF
 	for sz in [-1.0, 1.0]:
 		box(world, Vector3(0, -SLAB / 2, sz * (HALF + extra / 2)), Vector3(ROOF_HALF * 2, SLAB, extra), floor_c)
@@ -240,17 +241,11 @@ static func build(root: Node3D) -> void:
 static func _shell(world: Node3D, wc: Color) -> void:
 	var h := -GROUND_Y - SLAB + 0.1
 	var cy := -SLAB - h / 2
-	box(world, Vector3(0, cy, -HALF - 0.25), Vector3(31, h, 0.5), wc)
-	box(world, Vector3(0, cy, HALF + 0.25), Vector3(31, h, 0.5), wc)
-	box(world, Vector3(-HALF - 0.25, cy, 0), Vector3(0.5, h, 31), wc)
-	box(world, Vector3(HALF + 0.25, cy, 0), Vector3(0.5, h, 31), wc)
+	box(world, Vector3(0, cy, -HALF - 0.25), Vector3(31, h, 0.5), wc, true, Vector3.ZERO, 0.0, "facade:1")
+	box(world, Vector3(0, cy, HALF + 0.25), Vector3(31, h, 0.5), wc, true, Vector3.ZERO, 0.0, "facade:2")
+	box(world, Vector3(-HALF - 0.25, cy, 0), Vector3(0.5, h, 31), wc, true, Vector3.ZERO, 0.0, "facade:3")
+	box(world, Vector3(HALF + 0.25, cy, 0), Vector3(0.5, h, 31), wc, true, Vector3.ZERO, 0.0, "facade:4")
 	box(world, Vector3(0, cy, 0), Vector3(HALF * 2, h, HALF * 2), wc.darkened(0.3))
-	for l in range(1, int(-GROUND_Y / FLOOR_H)):   # dark window bands, one per story
-		if level_y(l) + 2.2 < GROUND_Y + 3.0:
-			break
-		for sgn in [-1.0, 1.0]:
-			box(world, Vector3(0, level_y(l) + 2.2, sgn * (HALF + 0.52)), Vector3(28, 1.4, 0.05), Color(0.05, 0.06, 0.1), false, Vector3.ZERO, 0.2)
-			box(world, Vector3(sgn * (HALF + 0.52), level_y(l) + 2.2, 0), Vector3(0.05, 1.4, 28), Color(0.05, 0.06, 0.1), false, Vector3.ZERO, 0.2)
 
 
 static func _railing(world: Node3D, o: Vector3) -> void:
@@ -260,14 +255,14 @@ static func _railing(world: Node3D, o: Vector3) -> void:
 	var span := ROOF_HALF * 2 + 0.5
 	for sgn in [-1.0, 1.0]:
 		var e: float = sgn * (ROOF_HALF + 0.1)
-		box(world, o + Vector3(0, 1.05, e), Vector3(span, 0.12, 0.12), par)      # top rail
-		box(world, o + Vector3(e, 1.05, 0), Vector3(0.12, 0.12, span), par)
-		box(world, o + Vector3(0, 0.08, e), Vector3(span, 0.16, 0.3), par)       # curb
-		box(world, o + Vector3(e, 0.08, 0), Vector3(0.3, 0.16, span), par)
+		box(world, o + Vector3(0, 1.05, e), Vector3(span, 0.12, 0.12), par, true, Vector3.ZERO, 0.0, "metal")      # top rail
+		box(world, o + Vector3(e, 1.05, 0), Vector3(0.12, 0.12, span), par, true, Vector3.ZERO, 0.0, "metal")
+		box(world, o + Vector3(0, 0.08, e), Vector3(span, 0.16, 0.3), par, true, Vector3.ZERO, 0.0, "metal")       # curb
+		box(world, o + Vector3(e, 0.08, 0), Vector3(0.3, 0.16, span), par, true, Vector3.ZERO, 0.0, "metal")
 		var post := -ROOF_HALF
 		while post <= ROOF_HALF + 0.01:
-			box(world, o + Vector3(post, 0.55, e), Vector3(0.1, 1.0, 0.1), par)
-			box(world, o + Vector3(e, 0.55, post), Vector3(0.1, 1.0, 0.1), par)
+			box(world, o + Vector3(post, 0.55, e), Vector3(0.1, 1.0, 0.1), par, true, Vector3.ZERO, 0.0, "metal")
+			box(world, o + Vector3(e, 0.55, post), Vector3(0.1, 1.0, 0.1), par, true, Vector3.ZERO, 0.0, "metal")
 			post += 3.0
 
 
@@ -483,6 +478,21 @@ static func _blocks_crater_view(pos: Vector3, w: float) -> bool:
 	return p.distance_to(closest) < 18.0 + w * 0.5
 
 
+static func _wheel(root: Node3D, pos: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.38
+	cm.bottom_radius = 0.38
+	cm.height = 0.3
+	cm.radial_segments = 14
+	cm.material = Textures.surface("tire", Color.WHITE)
+	mi.mesh = cm
+	mi.rotation = Vector3(0, 0, PI / 2)
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
+
 static func _near_site(p: Vector3, r: float) -> bool:
 	var q := Vector2(p.x, p.z)
 	for s in range(1, SITES.size()):
@@ -503,7 +513,7 @@ static func _city(world: Node3D) -> void:
 	var ground := GROUND_Y
 	const CELL := 48.0    # one city block plus its road
 	const BLOCK := 36.0   # the sidewalk square inside it; roads are 12 m wide
-	box(world, Vector3(0, ground - 0.1, 0), Vector3(700, 0.2, 700), Color(0.2, 0.2, 0.21), false)
+	box(world, Vector3(0, ground - 0.1, 0), Vector3(700, 0.2, 700), Color(1, 1, 1), false, Vector3.ZERO, 0.0, "asphalt")
 	var line_c := Color(0.7, 0.6, 0.25)
 	for k in range(-5, 5):
 		var r := CELL * k + CELL / 2
@@ -516,7 +526,7 @@ static func _city(world: Node3D) -> void:
 			var c := Vector3(i * CELL, 0, j * CELL)
 			if Vector2(c.x, c.z).distance_to(crater2) < 40.0:
 				continue  # the asteroid flattened this block
-			box(world, Vector3(c.x, ground + 0.15, c.z), Vector3(BLOCK, 0.3, BLOCK), walk, false)
+			box(world, Vector3(c.x, ground + 0.15, c.z), Vector3(BLOCK, 0.3, BLOCK), Color(1, 1, 1), false, Vector3.ZERO, 0.0, "sidewalk")
 			if i == 0 and j == 0:
 				continue  # our building's block
 			var dist := Vector2(c.x, c.z).length()
@@ -530,7 +540,7 @@ static func _city(world: Node3D) -> void:
 				var pos := lc + Vector3(0, ground + 0.3 + h / 2, 0)
 				if _blocks_crater_view(pos, maxf(w, d)) or _near_site(pos, SITE_CLEAR):
 					continue
-				box(world, pos, Vector3(w, h, d), Color(0.16, 0.15, 0.16).lightened(rng.randf() * 0.15), false)
+				box(world, pos, Vector3(w, h, d), Color(0.16, 0.15, 0.16).lightened(rng.randf() * 0.15), false, Vector3.ZERO, 0.0, "facade:%d" % (buildings.size() + 10))
 				buildings.append({"pos": pos, "size": Vector3(w, h, d)})
 				if rng.randf() < 0.2:
 					box(world, pos + Vector3(0, h / 2 + 0.8, 0), Vector3(w * 0.6, 1.6, d * 0.6),
@@ -547,9 +557,18 @@ static func _city(world: Node3D) -> void:
 		var yaw := (0.0 if on_x else PI / 2) + rng.randf_range(-0.5, 0.5)
 		var roll := PI / 2 if rng.randf() < 0.15 else 0.0
 		var car_c := Color.from_hsv(rng.randf(), 0.35, rng.randf_range(0.25, 0.5))
-		box(world, pos, Vector3(2.0, 1.3, 4.4), car_c, false, Vector3(0, yaw, roll))
+		var car := Node3D.new()
+		car.position = pos
+		car.rotation = Vector3(0, yaw, roll)
+		world.add_child(car)
+		box(car, Vector3(0, -0.15, 0), Vector3(2.0, 0.8, 4.4), car_c, false, Vector3.ZERO, 0.0, "paint")
+		box(car, Vector3(0, 0.55, -0.2), Vector3(1.7, 0.6, 2.3), car_c, false, Vector3.ZERO, 0.0, "paint")
+		box(car, Vector3(0, 0.55, -0.2), Vector3(1.78, 0.38, 2.05), Color.WHITE, false, Vector3.ZERO, 0.0, "glass")
+		for wx in [-1.0, 1.0]:
+			for wz in [-1.4, 1.4]:
+				_wheel(car, Vector3(wx * 0.95, -0.27, wz))
 		if rng.randf() < 0.25:
-			box(world, pos + Vector3(0, 1.1, 0), Vector3(1.4, 0.9, 2.5), Color(1.0, 0.45, 0.1), false, Vector3(0, yaw, 0), 3.5).add_to_group("fires")
+			box(car, Vector3(0, 1.1, 0), Vector3(1.4, 0.9, 2.5), Color(1.0, 0.45, 0.1), false, Vector3.ZERO, 3.5).add_to_group("fires")
 			if lights < 5 and pos.length() < 120.0:
 				lights += 1
 				var o := OmniLight3D.new()
@@ -575,13 +594,11 @@ static func _city(world: Node3D) -> void:
 		var r := rng.randf_range(18, 40)
 		var sz := Vector3(rng.randf_range(2, 6), rng.randf_range(1, 4), rng.randf_range(2, 6))
 		box(world, Vector3(CRATER_POS.x + cos(a) * r, ground + sz.y / 2, CRATER_POS.z + sin(a) * r), sz,
-			Color(0.2, 0.18, 0.17), false, Vector3(rng.randf(), rng.randf() * TAU, rng.randf())).add_to_group("crater")
+			Color(1, 1, 1), false, Vector3(rng.randf(), rng.randf() * TAU, rng.randf()), 0.0, "rock").add_to_group("crater")
 	var crater_pos := CRATER_POS
 	var rock := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 14
-	sm.height = 28
-	sm.material = mat(Color(0.12, 0.1, 0.1))
+	var sm := Textures.rock_mesh(14.0, 5, 0.3)
+	sm.surface_set_material(0, Textures.rock_material(Color(0.3, 1.0, 0.45), 3.0))
 	rock.mesh = sm
 	rock.position = crater_pos
 	world.add_child(rock)
@@ -616,8 +633,8 @@ static func _site_roof(world: Node3D, site: int) -> void:
 	var tint: Color = d.color
 	var floor_c := Color(0.32, 0.32, 0.34)
 	var pillar_h := -GROUND_Y - SLAB
-	box(world, o + Vector3(0, -SLAB / 2, 0), Vector3(ROOF_HALF * 2, SLAB, ROOF_HALF * 2), floor_c)
-	box(world, o + Vector3(0, -SLAB - pillar_h / 2, 0), Vector3(32, pillar_h, 32), tint.darkened(0.25))
+	box(world, o + Vector3(0, -SLAB / 2, 0), Vector3(ROOF_HALF * 2, SLAB, ROOF_HALF * 2), floor_c, true, Vector3.ZERO, 0.0, "roof")
+	box(world, o + Vector3(0, -SLAB - pillar_h / 2, 0), Vector3(32, pillar_h, 32), tint.darkened(0.25), true, Vector3.ZERO, 0.0, "facade:%d" % (50 + site))
 	buildings.append({"pos": Vector3(o.x, GROUND_Y + (pillar_h + SLAB) / 2, o.z), "size": Vector3(32, pillar_h + SLAB, 32)})
 	_railing(world, o)
 	_pen(world, o)

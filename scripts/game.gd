@@ -1800,6 +1800,33 @@ func _selftest() -> void:
 	mate.queue_free()
 	new_run(0.1)
 	await get_tree().physics_frame
+	print("Textures:")
+	var tex_ok := true
+	for tx in [Textures.grain(), Textures.asphalt(), Textures.sidewalk(), Textures.roof(), Textures.facade(), Textures.tile(), Textures.rock()]:
+		var img: Image = tx[0].get_image()
+		var mn := 1.0
+		var mx := 0.0
+		for k in 200:
+			var v := img.get_pixel((k * 37) % Textures.SIZE, (k * 91) % Textures.SIZE).get_luminance()
+			mn = minf(mn, v)
+			mx = maxf(mx, v)
+		tex_ok = tex_ok and img.get_width() == Textures.SIZE and mx - mn > 0.03
+	_check(tex_ok, "every generated texture has real variation (not a flat colour)")
+	var fm: Image = Textures.facade()[1].get_image()
+	var glass := 0
+	for k in Textures.SIZE * 2:
+		if fm.get_pixel(k % Textures.SIZE, (k * 7) % Textures.SIZE).r > 0.5:
+			glass += 1
+	_check(glass > 100 and glass < Textures.SIZE * 2 - 100, "the building texture has both windows and wall")
+	_check(Textures.surface("", Color(0.5, 0.5, 0.5)).albedo_texture != null and Textures.surface("facade:3", Color(0.2, 0.2, 0.2)) is ShaderMaterial, "plain surfaces get a texture and buildings get the window shader")
+	_check(not (Textures.surface("", Color.RED, 2.0) as StandardMaterial3D).albedo_texture, "glowing things stay plain and bright")
+	var rm := Textures.rock_mesh(10.0, 3, 0.3)
+	var rmin := 1e9
+	var rmax := 0.0
+	for v in rm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		rmin = minf(rmin, v.length())
+		rmax = maxf(rmax, v.length())
+	_check(rmax - rmin > 2.0, "the asteroid mesh is lumpy, not a smooth ball (radius %.1f to %.1f)" % [rmin, rmax])
 	print("Sites and ziplines:")
 	_check(is_equal_approx(-Level.GROUND_Y, 18.6 + 5.0 * Level.FLOOR_H), "the buildings you can reach are 5 stories taller (%.1f m from roof to street)" % -Level.GROUND_Y)
 	var tall_ok := true

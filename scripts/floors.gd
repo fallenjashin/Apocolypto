@@ -308,7 +308,7 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var W := w * CELL
 	var H := h * CELL
 	var wall_cy := EXP_Y + WALL_H / 2
-	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc)
+	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc, true, Vector3.ZERO, 0.0, "tile")
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc.darkened(0.2))
 	# Outer walls. The west wall's first cell is the elevator's own front wall.
 	Level.box(root, Vector3(W / 2, wall_cy, -WALL_T / 2), Vector3(W + WALL_T, WALL_H, WALL_T), wc)

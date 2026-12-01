@@ -169,3 +169,11 @@ Clients send requests and the host validates them (for example, it checks that y
 2. Proximity voice chat.
 3. The infestation climbing the floors, and the rooftop last stand.
 4. Real art, only after the rest feels good.
+
+## Textures (build 15)
+Everything is still built in code: no image files. `scripts/textures.gd` (`Textures`) generates tileable noise textures at startup (about 0.75 s) for asphalt, sidewalk slabs, gravel roofs, tile floors, car paint/glass/tyres, rusty metal and the cracked glowing rock.
+- Buildings use a small shader: concrete wall plus window grid, with a few lit windows (`lit_chance` in `FACADE_SHADER`).
+- `Level.box(..., kind)` picks the surface ("asphalt", "sidewalk", "roof", "metal", "tile", "paint", "glass", "tire", "rock", "facade:<seed>").
+- The asteroid and crater boulder are lumpy noise-displaced meshes (`Textures.rock_mesh`) with glowing cracks.
+- Players and specimens are intentionally untextured, and glowing things stay plain so they stay bright.
+- These are procedural, so "realistic-ish", not photographic. Real photo textures would need image assets added to the project.
