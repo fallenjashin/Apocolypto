@@ -28,7 +28,7 @@ Everything is gray boxes on purpose. Don't add art until that answer is yes.
 
 ## The run
 
-A run is **4 days**. Each day is **8 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
+A run is **4 days**. Each day is **10 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
 The sky dims through the afternoon and the floor lights get dimmer, redder and flickery as midnight approaches.
 
 | Day | 1 | 2 | 3 | 4 |
@@ -138,6 +138,12 @@ Clients send requests and the host validates them (for example, it checks that y
   two holders can hold it, and the pen pays out and deletes the object.
 - `--autotest-host` + `--autotest-join`: two real processes over the network. The client stuns and grabs, the host sees it,
   the delivery happens, and the client's ledger updates.
+
+## Sky and sun (build 12)
+
+- A visible sun rises in the east at dawn, peaks around 12:30 PM, sets in the west near 7 PM, and a dim blue moon takes over at night. It follows `DAY_SECONDS` (10 minutes).
+- Before the asteroid hits it's a bright, sunny blue-sky morning with nothing burning; the impact flash turns it into the ominous version over about 3 seconds.
+- The alien pack from the crater now runs to buildings all over the city (a couple still go for ours), not just toward the player's building.
 
 ## Danger (build 11)
 

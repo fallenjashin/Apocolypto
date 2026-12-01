@@ -11,8 +11,8 @@ const FALL_START := 0.3   # seconds after loading before it appears
 const IMPACT := 4.0       # when it hits
 const MOTHER_RISE := 1.5  # seconds after impact the giant starts rising
 const SWARM_START := 3.0  # seconds after impact the pack starts pouring out
-const SWARM_SIZE := 16
-const END := 20.0         # when the intro cleans itself up
+const SWARM_SIZE := 28
+const END := 34.0         # when the intro cleans itself up
 
 var game: Game
 var t := 0.0
@@ -42,6 +42,10 @@ func setup(g: Game) -> void:
 
 func _ready() -> void:
 	for n in get_tree().get_nodes_in_group("crater"):
+		n.visible = false
+	# Before the hit the world is a bright, sunny morning, with nothing burning yet.
+	Level.set_calm(1.0)
+	for n in get_tree().get_nodes_in_group("fires"):
 		n.visible = false
 	# Start high in the sky, off to the left of where the roof looks toward the crater.
 	var f := Vector3(Level.CRATER_POS.x, 0, Level.CRATER_POS.z).normalized()
@@ -157,6 +161,7 @@ func advance(dt: float) -> void:
 			_impact()
 	else:
 		var s := t - IMPACT
+		Level.set_calm(1.0 - smoothstep(0.0, 3.0, s))   # the sky sours behind the flash
 		flash.scale = Vector3.ONE * minf(1.0 + s * 150.0, 120.0)
 		flash_mat.albedo_color.a = clampf(1.0 - s / 1.2, 0.0, 1.0)
 		flash.visible = flash_mat.albedo_color.a > 0.0
@@ -167,7 +172,7 @@ func advance(dt: float) -> void:
 			game.hud.toast("Something is crawling out of the crater...")
 		if s >= 8.0 and not toasted2:
 			toasted2 = true
-			game.hud.toast("They're coming for our building.")
+			game.hud.toast("They're swarming the whole city.")
 		_animate_mother(s)
 		_animate_swarm(s)
 	if t >= END:
@@ -226,27 +231,45 @@ func _animate_mother(s: float) -> void:
 	mother.global_position = Vector3(Level.CRATER_POS.x, y, Level.CRATER_POS.z)
 
 
-## The pack: each one runs from the crater rim to a wall of our building, climbs it,
-## and slips inside through a window on one of the floors you'll be exploring.
+## The pack: each one runs from the crater rim to a building, climbs its wall and slips
+## in through a window. Most pick a building anywhere in the city; a couple always go
+## for ours, so the floors you'll explore are infested too.
 func _build_swarm() -> void:
-	var to_us := Vector3(-Level.CRATER_POS.x, 0, -Level.CRATER_POS.z).normalized()
-	var base_a := atan2(to_us.z, to_us.x)
+	var crater := Vector3(Level.CRATER_POS.x, 0, Level.CRATER_POS.z)
+	var targets: Array = []
+	for b in Level.buildings:
+		var d := Vector2(b.pos.x - crater.x, b.pos.z - crater.z).length()
+		if d > 28.0 and d < 140.0:
+			targets.append(b)
 	for i in SWARM_SIZE:
 		var big := i % 5 == 4
 		var c := Color(0.85, 0.35, 0.25) if big else Color(0.55, 0.9, 0.3)
 		var size := 3.0 if big else 1.6
 		var n := _creature(c, size)
-		var a := base_a + randf_range(-0.9, 0.9)
-		var start := Vector3(Level.CRATER_POS.x + cos(a) * 16, Level.GROUND_Y + size / 2, Level.CRATER_POS.z + sin(a) * 16)
+		var a := randf() * TAU
+		var start := Vector3(crater.x + cos(a) * 16, Level.GROUND_Y + size / 2, crater.z + sin(a) * 16)
 		var target: Vector3
-		if randf() < 0.5:
-			target = Vector3(Level.HALF + 0.6, Level.GROUND_Y + size / 2, randf_range(-12, 12))   # east wall
+		var top_y: float
+		if i < 2 or targets.is_empty():
+			if i % 2 == 0:
+				target = Vector3(Level.HALF + 0.6, Level.GROUND_Y + size / 2, randf_range(-12, 12))   # our east wall
+			else:
+				target = Vector3(randf_range(-12, 12), Level.GROUND_Y + size / 2, -Level.HALF - 0.6)  # our north wall
+			top_y = Level.level_y(randi_range(1, Level.DEEPEST)) + 2.0
 		else:
-			target = Vector3(randf_range(-12, 12), Level.GROUND_Y + size / 2, -Level.HALF - 0.6)  # north wall
+			var b: Dictionary = targets[randi() % targets.size()]
+			var bp: Vector3 = b.pos
+			var bs: Vector3 = b.size
+			var to_crater := crater - Vector3(bp.x, 0, bp.z)
+			if absf(to_crater.x) / bs.x > absf(to_crater.z) / bs.z:   # the face that looks toward the crater
+				target = Vector3(bp.x + signf(to_crater.x) * (bs.x / 2 + 0.6), 0, bp.z + randf_range(-0.4, 0.4) * bs.z)
+			else:
+				target = Vector3(bp.x + randf_range(-0.4, 0.4) * bs.x, 0, bp.z + signf(to_crater.z) * (bs.z / 2 + 0.6))
+			target.y = Level.GROUND_Y + size / 2
+			top_y = Level.GROUND_Y + randf_range(5.0, maxf(6.0, bs.y - 3.0))
 		n.global_position = start
-		swarm.append({"node": n, "start": start, "target": target, "size": size,
-			"top_y": Level.level_y(randi_range(1, Level.DEEPEST)) + 2.0,
-			"t0": SWARM_START + i * 0.35 + randf() * 0.3, "speed": randf_range(14, 20) * (0.7 if big else 1.0)})
+		swarm.append({"node": n, "start": start, "target": target, "size": size, "top_y": top_y,
+			"t0": SWARM_START + i * 0.25 + randf() * 0.3, "speed": randf_range(14, 20) * (0.7 if big else 1.0)})
 
 
 func _creature(c: Color, size: float) -> Node3D:
@@ -291,7 +314,9 @@ func _animate_swarm(s: float) -> void:
 			n.visible = true
 			var up: float = (local - run_time) / climb_time
 			n.global_position = Vector3(target.x, lerpf(target.y, c.top_y, up), target.z)
-			var wall_out := Vector3(signf(target.x), 0, 0) if absf(target.x) > Level.HALF else Vector3(0, 0, signf(target.z))
+			var wall_out := (target - start).normalized() * -1.0   # the wall faces back toward where it came from
+			wall_out.y = 0.0
+			wall_out = wall_out.normalized()
 			n.rotation = Vector3(0, atan2(wall_out.x, wall_out.z), 0)
 			n.rotation.x = -PI / 2   # belly against the wall, head up
 		elif local < run_time + climb_time + 0.4:
@@ -312,8 +337,16 @@ func _aim() -> void:
 	aimed = true
 
 
+func _exit_tree() -> void:
+	Level.set_calm(0.0)
+	for n in get_tree().get_nodes_in_group("fires"):
+		n.visible = true
+
+
 func _impact() -> void:
 	impacted = true
+	for n in get_tree().get_nodes_in_group("fires"):
+		n.visible = true
 	asteroid.visible = false
 	trail.emitting = false
 	flash.visible = true

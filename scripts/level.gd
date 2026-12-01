@@ -22,6 +22,8 @@ static var _env: Environment
 static var _sun: DirectionalLight3D
 static var _sky: ProceduralSkyMaterial
 static var _last_time := -1.0
+## Every building in the city (not ours): {pos, size}. The intro swarm picks from these.
+static var buildings: Array = []
 
 
 static func level_y(l: int) -> float:
@@ -177,6 +179,20 @@ static func _roof(world: Node3D) -> void:
 	world.add_child(string_light)
 
 
+static func _sky_ball(world: Node3D, radius: float, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = 24
+	sm.rings = 12
+	sm.material = m
+	mi.mesh = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)
+	return mi
+
+
 static func _environment(world: Node3D) -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
@@ -185,6 +201,8 @@ static func _environment(world: Node3D) -> void:
 	psm.sky_horizon_color = Color(0.75, 0.35, 0.18)
 	psm.ground_horizon_color = Color(0.4, 0.18, 0.1)
 	psm.ground_bottom_color = Color(0.05, 0.03, 0.03)
+	psm.sun_angle_max = 25.0
+	psm.sun_curve = 0.12
 	sky.sky_material = psm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -201,34 +219,130 @@ static func _environment(world: Node3D) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color(1, 0.6, 0.4)
 	sun.light_energy = 0.7
+	sun.light_angular_distance = 2.5   # a visible disc in the sky
 	sun.rotation_degrees = Vector3(-25, 140, 0)
 	sun.shadow_enabled = true
 	world.add_child(sun)
+	_disc_mat = StandardMaterial3D.new()
+	_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_disc_mat.disable_fog = true
+	_disc_mat.emission_enabled = true
+	_disc_mat.emission_energy_multiplier = 2.0
+	_halo_mat = StandardMaterial3D.new()
+	_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_halo_mat.disable_fog = true
+	_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_disc = _sky_ball(world, 36.0, _disc_mat)
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	_halo_mat.albedo_texture = gt
+	_halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_halo = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(360.0, 360.0)
+	qm.material = _halo_mat
+	_halo.mesh = qm
+	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(_halo)
 	_env = env
 	_sun = sun
 	_sky = psm
 	_last_time = -1.0
 
 
+## Where in the day the sun sets (as a share of dawn-to-midnight): about 7 PM.
+const SUNSET := 0.72
+
+## 1 = the bright, cheerful world from before the asteroid hits; 0 = the real, ominous one.
+static var _calm := 0.0
+static var _disc: MeshInstance3D    # the sun (or, after dark, the moon) you can see in the sky
+static var _disc_mat: StandardMaterial3D
+static var _halo: MeshInstance3D
+static var _halo_mat: StandardMaterial3D
+const SKY_DIST := 900.0
+
+
+## Blends the whole sky between the cheerful pre-impact look (1) and the apocalypse (0).
+static func set_calm(c: float) -> void:
+	c = clampf(c, 0.0, 1.0)
+	if is_equal_approx(c, _calm):
+		return
+	_calm = c
+	_last_time = -1.0   # force the next apply_time to repaint
+
+
+## How high the sun is (degrees above the horizon, negative = below) for a point in the day.
+## It climbs from the east at dawn, peaks around 12:30 PM and sets in the west at about 7 PM.
+static func sun_elevation(progress: float) -> float:
+	var phase := clampf(progress, 0.0, 1.0) / SUNSET
+	if phase <= 1.0:
+		return 6.0 + 66.0 * sin(phase * PI)
+	return 6.0 - (progress - SUNSET) / (1.0 - SUNSET) * 46.0
+
+
 ## Sets the sky, sun and fog for how far through the day it is (0 = dawn, 1 = midnight).
-## Dawn is a fiery orange, midday is paler, and the last third of the day sinks into dark.
+## Dawn is a fiery orange, midday is paler, and the evening sinks into dark.
+## Before the asteroid (see set_calm) it's a bright blue-sky morning instead.
 static func apply_time(progress: float) -> void:
 	if _env == null or absf(progress - _last_time) < 0.002:
 		return
 	_last_time = progress
 	var t := clampf(progress, 0.0, 1.0)
-	var day := 1.0 - smoothstep(0.30, 0.95, t)   # 1 in the morning and early afternoon, 0 at midnight
-	var noon := sin(clampf(t / 0.6, 0.0, 1.0) * PI)   # 0 at dawn, 1 around 3 PM, 0 again by evening
+	var sp := lerpf(t, 0.2, _calm)   # the calm world is mid-morning, whatever the clock says
+	var elev := sun_elevation(sp)
+	var day := 1.0 - smoothstep(0.45, 0.95, t)   # 1 until the afternoon, 0 at midnight
+	var noon := sin(clampf(t / SUNSET, 0.0, 1.0) * PI)
 	var warm := Color(0.75, 0.35, 0.18)
-	_sky.sky_top_color = Color(0.07, 0.05, 0.12).lerp(Color(0.2, 0.28, 0.5), noon).lerp(Color(0.005, 0.005, 0.02), 1.0 - day)
-	_sky.sky_horizon_color = warm.lerp(Color(0.8, 0.6, 0.45), noon).lerp(Color(0.12, 0.04, 0.05), 1.0 - day)
-	_sky.ground_horizon_color = Color(0.4, 0.18, 0.1).lerp(Color(0.03, 0.01, 0.01), 1.0 - day)
-	_sun.light_energy = lerpf(0.04, 0.7 + 0.35 * noon, day)
-	_sun.light_color = Color(1, 0.6, 0.4).lerp(Color(1, 0.9, 0.8), noon).lerp(Color(0.5, 0.55, 1.0), 1.0 - day)
-	_sun.rotation_degrees = Vector3(lerpf(-12.0, -45.0, noon) - 8.0 * (1.0 - day), 140, 0)
-	_env.ambient_light_energy = lerpf(0.04, 0.18 + 0.12 * noon, day)
-	_env.fog_light_color = Color(0.45, 0.25, 0.18).lerp(Color(0.03, 0.02, 0.04), 1.0 - day)
-	_env.fog_density = lerpf(0.006, 0.0025, day)
+	var top := Color(0.07, 0.05, 0.12).lerp(Color(0.2, 0.28, 0.5), noon).lerp(Color(0.005, 0.005, 0.02), 1.0 - day)
+	var horizon := warm.lerp(Color(0.8, 0.6, 0.45), noon).lerp(Color(0.12, 0.04, 0.05), 1.0 - day)
+	var ground_h := Color(0.4, 0.18, 0.1).lerp(Color(0.03, 0.01, 0.01), 1.0 - day)
+	var energy := lerpf(0.04, 0.7 + 0.35 * noon, day)
+	var sun_col := Color(1, 0.6, 0.4).lerp(Color(1, 0.9, 0.8), noon).lerp(Color(0.5, 0.55, 1.0), 1.0 - day)
+	var ambient := lerpf(0.04, 0.18 + 0.12 * noon, day)
+	var fog_col := Color(0.45, 0.25, 0.18).lerp(Color(0.03, 0.02, 0.04), 1.0 - day)
+	var fog_d := lerpf(0.006, 0.0025, day)
+	# the cheerful version
+	top = top.lerp(Color(0.12, 0.4, 0.95), _calm)
+	horizon = horizon.lerp(Color(0.55, 0.78, 1.0), _calm)
+	ground_h = ground_h.lerp(Color(0.66, 0.74, 0.78), _calm)
+	energy = lerpf(energy, 1.15, _calm)
+	sun_col = sun_col.lerp(Color(1.0, 0.92, 0.76), _calm)
+	ambient = lerpf(ambient, 0.42, _calm)
+	fog_col = fog_col.lerp(Color(0.72, 0.85, 1.0), _calm)
+	fog_d = lerpf(fog_d, 0.0004, _calm)
+	# a golden tint while the sun is low (the calm morning is already high enough to skip it)
+	sun_col = sun_col.lerp(Color(1.0, 0.7, 0.45), (1.0 - smoothstep(4.0, 30.0, elev)) * 0.5 * (1.0 - _calm))
+	_sky.sky_top_color = top
+	_sky.sky_horizon_color = horizon
+	_sky.ground_horizon_color = ground_h
+	_sky.ground_bottom_color = Color(0.05, 0.03, 0.03).lerp(Color(0.3, 0.32, 0.3), _calm)
+	# Once the sun is down the light turns into a dim blue moon on the other side of the sky.
+	var below := 1.0 - smoothstep(-6.0, 2.0, elev)
+	_sun.light_energy = energy * smoothstep(-3.0, 6.0, elev) + 0.04 * below
+	_sun.light_color = sun_col.lerp(Color(0.5, 0.55, 1.0), below)
+	var yaw := lerpf(90.0 + 180.0 * clampf(sp / SUNSET, 0.0, 1.3), 300.0, below)
+	_sun.rotation_degrees = Vector3(-lerpf(elev, 38.0, below), yaw, 0)
+	if _disc:
+		var dir := Basis.from_euler(_sun.rotation).z   # the way the light comes from
+		_disc.position = dir * SKY_DIST
+		_halo.position = _disc.position
+		var disc_col := sun_col.lerp(Color(1.0, 0.97, 0.8), 0.6).lerp(Color(0.75, 0.8, 1.0), below)
+		_disc_mat.albedo_color = disc_col
+		_disc_mat.emission = disc_col
+		_halo_mat.albedo_color = Color(disc_col.r, disc_col.g, disc_col.b, lerpf(0.55, 0.2, below))
+		_disc.scale = Vector3.ONE * lerpf(1.0, 0.55, below)
+		_halo.scale = Vector3.ONE * lerpf(1.0, 0.6, below)
+	_env.ambient_light_energy = ambient
+	_env.fog_light_color = fog_col
+	_env.fog_density = fog_d
 
 
 ## The burning city and the asteroid crater, visible from the roof.
@@ -245,6 +359,7 @@ static func _blocks_crater_view(pos: Vector3, w: float) -> bool:
 
 
 static func _city(world: Node3D) -> void:
+	buildings.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1234
 	var ground := GROUND_Y
@@ -278,9 +393,10 @@ static func _city(world: Node3D) -> void:
 				if _blocks_crater_view(pos, maxf(w, d)):
 					continue
 				box(world, pos, Vector3(w, h, d), Color(0.16, 0.15, 0.16).lightened(rng.randf() * 0.15), false)
+				buildings.append({"pos": pos, "size": Vector3(w, h, d)})
 				if rng.randf() < 0.2:
 					box(world, pos + Vector3(0, h / 2 + 0.8, 0), Vector3(w * 0.6, 1.6, d * 0.6),
-						Color(1.0, 0.45, 0.1), false, Vector3.ZERO, 3.0)
+						Color(1.0, 0.45, 0.1), false, Vector3.ZERO, 3.0).add_to_group("fires")
 	# Abandoned and burning cars on the roads
 	var lights := 0
 	for n in 45:
@@ -295,7 +411,7 @@ static func _city(world: Node3D) -> void:
 		var car_c := Color.from_hsv(rng.randf(), 0.35, rng.randf_range(0.25, 0.5))
 		box(world, pos, Vector3(2.0, 1.3, 4.4), car_c, false, Vector3(0, yaw, roll))
 		if rng.randf() < 0.25:
-			box(world, pos + Vector3(0, 1.1, 0), Vector3(1.4, 0.9, 2.5), Color(1.0, 0.45, 0.1), false, Vector3(0, yaw, 0), 3.5)
+			box(world, pos + Vector3(0, 1.1, 0), Vector3(1.4, 0.9, 2.5), Color(1.0, 0.45, 0.1), false, Vector3(0, yaw, 0), 3.5).add_to_group("fires")
 			if lights < 5 and pos.length() < 120.0:
 				lights += 1
 				var o := OmniLight3D.new()
@@ -304,6 +420,7 @@ static func _city(world: Node3D) -> void:
 				o.light_energy = 2.0
 				o.omni_range = 18
 				world.add_child(o)
+				o.add_to_group("fires")
 	# Scorched ground and rubble around the impact; revealed when the asteroid hits
 	var scorch := MeshInstance3D.new()
 	var cm := CylinderMesh.new()

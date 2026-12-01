@@ -14,7 +14,7 @@ const RESPAWN_DELAY := 20.0
 # Surplus earnings stay in the bank (to be spent in the store); the quota resets every day.
 const DAYS := 4
 const QUOTAS := [300, 500, 750, 1000]
-const DAY_SECONDS := 480.0   # one day, dawn (6 AM) to midnight, in real seconds
+const DAY_SECONDS := 600.0   # one day, dawn (6 AM) to midnight, in real seconds
 const MAX_HP := 100.0
 const DEATH_CUT := 0.20          # each death costs this share of the bank at the end of the day
 const ROOF_HEAL := 8.0           # health per second while on the roof
@@ -1681,6 +1681,23 @@ func _selftest() -> void:
 	var at_mid := day_progress()
 	time_left = 0.0
 	_check(at_dawn == 0.0 and is_equal_approx(at_mid, 0.5) and day_progress() == 1.0, "the day starts at dawn and ends at midnight (progress %.1f, %.1f, %.1f)" % [at_dawn, at_mid, day_progress()])
+	_check(DAY_SECONDS == 600.0, "a full day lasts 10 minutes")
+	var e_dawn := Level.sun_elevation(0.0)
+	var e_noon := Level.sun_elevation(Level.SUNSET / 2.0)
+	_check(e_noon > 60.0 and e_dawn < 10.0 and Level.sun_elevation(0.2) > e_dawn and Level.sun_elevation(Level.SUNSET) < 8.0 and Level.sun_elevation(1.0) < -20.0,
+		"the sun rises at dawn (%d deg), peaks at midday (%d), and is below the horizon by midnight (%d)" % [e_dawn, e_noon, Level.sun_elevation(1.0)])
+	Level.apply_time(0.0)
+	var yaw_dawn: float = Level._sun.rotation_degrees.y
+	Level.apply_time(0.5)
+	var yaw_aft: float = Level._sun.rotation_degrees.y
+	_check(Level._sun.rotation_degrees.x < -50.0 and absf(yaw_aft - yaw_dawn) > 60.0, "the sun moves across the sky during the day")
+	Level.set_calm(1.0)
+	Level.apply_time(0.0)
+	var calm_sky: Color = Level._sky.sky_top_color
+	_check(calm_sky.b > 0.75 and Level._sun.light_energy > 1.0 and Level._env.ambient_light_energy > 0.35, "before the asteroid the sky is bright blue and sunny")
+	Level.set_calm(0.0)
+	Level.apply_time(0.0)
+	_check(Level._sky.sky_top_color.b < 0.3 and Level._sun.light_energy < 1.0, "after the impact it's the dark, ominous sky")
 	Level.apply_time(0.0)
 	var dawn_sun: float = Level._sun.light_energy
 	var dawn_ambient: float = Level._env.ambient_light_energy
@@ -1789,6 +1806,9 @@ func _selftest() -> void:
 					(absf(n.global_position.x) > Level.HALF or absf(n.global_position.z) > Level.HALF):
 				climbing = true
 	_check(climbing, "aliens reach our building and climb its walls")
+	var elsewhere := intro.swarm.filter(func(c): return Vector2(c.target.x, c.target.z).length() > 25.0)
+	_check(Level.buildings.size() > 30 and elsewhere.size() >= intro.swarm.size() / 2, "most of the pack heads for other buildings across the city (%d of %d)" % [elsewhere.size(), intro.swarm.size()])
+	_check(is_zero_approx(Level._calm), "the cheerful sky is gone once the impact has happened")
 	intro.advance(Intro.END)
 	_check(intro.swarm.all(func(c): return not c.node.visible) or intro.is_queued_for_deletion(),
 		"every alien has gone inside by the end")
@@ -1859,6 +1879,17 @@ func _shot() -> void:
 		i += 1
 	await _wait(0.4)
 	get_viewport().get_texture().get_image().save_png("%s/intro%d.png" % [dir, i])
+	await _wait(14.0)   # let the swarm finish
+	p.global_position = Vector3(-2, 0.05, 2)
+	for frac in [0.04, 0.3, 0.62, 0.8]:   # the sun at dawn, midday, late afternoon, dusk (looking where it is)
+		time_left = DAY_SECONDS * (1.0 - frac)
+		await _wait(0.4)
+		var to_sun := -Level._sun.global_transform.basis.z * -1.0
+		p.rotation.y = atan2(-to_sun.x, -to_sun.z)
+		p.head.rotation.x = clampf(asin(clampf(to_sun.y, -1, 1)) - 0.25, -1.2, 1.45)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/sun%d.png" % [dir, int(frac * 100)])
+	time_left = DAY_SECONDS
 	await _wait(6.0)
 	i = 0
 	for v in views:
