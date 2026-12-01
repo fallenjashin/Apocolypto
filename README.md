@@ -139,6 +139,14 @@ Clients send requests and the host validates them (for example, it checks that y
 - `--autotest-host` + `--autotest-join`: two real processes over the network. The client stuns and grabs, the host sees it,
   the delivery happens, and the client's ledger updates.
 
+## Sites, ziplines and the menu (build 13)
+
+- Three more roofs across the city, each level with ours and reached by zipline: **Mercy Hospital** (difficulty 2/4, pays x1.5), **Grand Mall** (3/4, x2.0) and **Skyline Amusement Park** (4/4, x3.0). Each has its own elevator, specimen pen and 3 floors that are bigger and Glimmer-heavier, plus more Stalkers (danger x1.3 / x1.7 / x2.2). The numbers live in `Level.SITES` and `Floors.LIST`.
+- Stand at a post on the edge of the roof and press **E** to ride. There's one post per destination at home, and one back on every other roof. You let go of any loot you're carrying, so deliver at the pen on the roof you're on. The store is only on the home roof.
+- Midnight: you count as "back" if you're alive on any roof.
+- **Esc** opens a menu: Resume, Restart this day (host only; the bank, upgrades and clock go back to dawn), Start a new run (host only), Quit. The game doesn't pause for the others.
+- The sun no longer jumps when the asteroid hits; it's at its dawn spot the whole time.
+
 ## Sky and sun (build 12)
 
 - A visible sun rises in the east at dawn, peaks around 12:30 PM, sets in the west near 7 PM, and a dim blue moon takes over at night. It follows `DAY_SECONDS` (10 minutes).

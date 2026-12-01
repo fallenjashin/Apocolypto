@@ -16,7 +16,23 @@ const CRATER_POS := Vector3(95, -14, -70)
 ## The elevator on the roof: door middle (the cab extends west from here).
 const ROOF_CAB_FRONT := Vector3(12.0, 0.0, -4.0)
 
+## Where the ziplines go. Site 0 is our building; the others are landmarks across the city
+## with a roof at the same height as ours. Harder sites pay more per specimen and have more
+## Stalkers. Every site has its own elevator, pen and floors (see Floors.LIST).
+const SITES := [
+	{"name": "Home", "roof": "ROOF (camp)", "pos": Vector2(0, 0), "level": 0, "pay": 1.0, "danger": 1.0, "color": Color(0.45, 0.45, 0.5)},
+	{"name": "Mercy Hospital", "roof": "MERCY HOSPITAL roof", "pos": Vector2(-130, 70), "level": 2, "pay": 1.5, "danger": 1.3, "color": Color(0.85, 0.87, 0.9)},
+	{"name": "Grand Mall", "roof": "GRAND MALL roof", "pos": Vector2(-45, 150), "level": 3, "pay": 2.0, "danger": 1.7, "color": Color(0.75, 0.45, 0.6)},
+	{"name": "Skyline Amusement Park", "roof": "SKYLINE PARK roof", "pos": Vector2(135, 125), "level": 4, "pay": 3.0, "danger": 2.2, "color": Color(0.5, 0.35, 0.65)},
+]
+const ZIP_SPEED := 24.0
+const ZIP_POLE_H := 6.0
+const ZIP_SAG := 4.0
+const ZIP_USE_RADIUS := 3.0
+const SITE_CLEAR := 46.0   # no random city buildings this close to a landmark
+
 static var _mats := {}
+static var roof_cabs: Array = []   # one elevator per site roof, same order as SITES
 static var roof_cab := {}   # the roof elevator: {door, zone_c, zone_h, panel}
 static var _env: Environment
 static var _sun: DirectionalLight3D
@@ -45,9 +61,96 @@ static func fell_out(y: float) -> bool:
 	return (y < -28.0 and y > -90.0) or y < Floors.EXP_Y - 12.0
 
 
+static func site_origin(s: int) -> Vector3:
+	return Vector3(SITES[s].pos.x, 0.0, SITES[s].pos.y)
+
+
+## Which site's pen (if any) a point is inside.
+static func pen_site(p: Vector3) -> int:
+	for s in SITES.size():
+		var l := p - site_origin(s)
+		if l.x > PEN_MIN.x and l.x < PEN_MAX.x and l.z > PEN_MIN.z and l.z < PEN_MAX.z \
+				and l.y > PEN_MIN.y and l.y < PEN_MAX.y:
+			return s
+	return -1
+
+
 static func in_pen(p: Vector3) -> bool:
-	return p.x > PEN_MIN.x and p.x < PEN_MAX.x and p.z > PEN_MIN.z and p.z < PEN_MAX.z \
-		and p.y > PEN_MIN.y and p.y < PEN_MAX.y
+	return pen_site(p) >= 0
+
+
+## Which site's roof a point is standing on (-1 if none, e.g. down on an expedition floor).
+static func site_of(p: Vector3) -> int:
+	if p.y < -3.0:
+		return -1
+	for s in SITES.size():
+		var l := p - site_origin(s)
+		if absf(l.x) <= ROOF_HALF + 1.5 and absf(l.z) <= ROOF_HALF + 1.5:
+			return s
+	return -1
+
+
+## The elevator doors live in one array. Slot 0 is our roof, slot 1 the floor's elevator,
+## and the other sites follow.
+static func door_slot(site: int) -> int:
+	return 0 if site == 0 else site + 1
+
+
+static func site_of_slot(slot: int) -> int:
+	return 0 if slot == 0 else slot - 1
+
+
+# --- Ziplines ----------------------------------------------------------------
+
+static func _edge_point(dir: Vector2) -> Vector2:
+	var d := dir.normalized()
+	return d / maxf(absf(d.x), absf(d.y)) * (ROOF_HALF - 2.0)
+
+
+## Where the post that rides from `from_site` to `to_site` stands. Our roof has one post
+## for each destination, on the edge nearest it. Every other roof has one that goes home.
+static func zip_post(from_site: int, to_site: int) -> Vector3:
+	if from_site == 0:
+		var e := _edge_point(SITES[to_site].pos)
+		return Vector3(e.x, 0.0, e.y)
+	var o: Vector2 = SITES[from_site].pos
+	var e2 := _edge_point(-o)
+	return Vector3(o.x + e2.x, 0.0, o.y + e2.y)
+
+
+## Which site a player standing here could zipline to (-1 = not at a post).
+static func zip_dest(p: Vector3) -> int:
+	if p.y < -3.0:
+		return -1
+	for s in range(1, SITES.size()):
+		if Vector2(p.x, p.z).distance_to(Vector2(zip_post(0, s).x, zip_post(0, s).z)) < ZIP_USE_RADIUS:
+			return s
+		if Vector2(p.x, p.z).distance_to(Vector2(zip_post(s, 0).x, zip_post(s, 0).z)) < ZIP_USE_RADIUS:
+			return 0
+	return -1
+
+
+## Where a rider lands: just in front of the post at the other end.
+static func zip_landing(from_site: int, to_site: int) -> Vector3:
+	var post := zip_post(to_site, from_site)
+	var inward := (site_origin(to_site) - post)
+	inward.y = 0.0
+	var spot := post + inward.normalized() * 2.5
+	spot.y = 0.05
+	return spot
+
+
+static func zip_time(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)) / ZIP_SPEED
+
+
+## The path of a rider: up to the cable, along its sag, down to the landing.
+static func zip_pos(a: Vector3, b: Vector3, k: float) -> Vector3:
+	var p := a.lerp(b, k)
+	var on_cable := smoothstep(0.0, 0.1, k) * (1.0 - smoothstep(0.9, 1.0, k))
+	var hang := ZIP_POLE_H - 1.6 - ZIP_SAG * sin(k * PI)
+	p.y = lerpf(lerpf(a.y, b.y, k), hang, on_cable)
+	return p
 
 
 static func mat(c: Color, emit := 0.0) -> StandardMaterial3D:
@@ -118,9 +221,14 @@ static func build(root: Node3D) -> void:
 	for sz in [-1.0, 1.0]:
 		box(world, Vector3(0, -SLAB / 2, sz * (HALF + extra / 2)), Vector3(ROOF_HALF * 2, SLAB, extra), floor_c)
 		box(world, Vector3(sz * (HALF + extra / 2), -SLAB / 2, 0), Vector3(extra, SLAB, HALF * 2), floor_c)
+	roof_cabs.clear()
 	_roof(world)
 	_shell(world, wall_c)
 	_city(world)
+	for site in range(1, SITES.size()):
+		_site_roof(world, site)
+	for site in range(1, SITES.size()):
+		_zip_line(world, site)
 
 
 ## The building seen from outside: just walls. What's inside the elevator is its own
@@ -139,29 +247,37 @@ static func _shell(world: Node3D, wc: Color) -> void:
 			box(world, Vector3(sgn * (HALF + 0.52), level_y(l) + 2.2, 0), Vector3(0.05, 1.4, 28), Color(0.05, 0.06, 0.1), false, Vector3.ZERO, 0.2)
 
 
-static func _roof(world: Node3D) -> void:
+static func _railing(world: Node3D, o: Vector3) -> void:
 	var par := Color(0.55, 0.52, 0.5)
 	# A see-through railing instead of a solid wall, so you can watch the street from the roof.
 	# Note: small specimens can slip under it. Don't drop your catch off the roof!
 	var span := ROOF_HALF * 2 + 0.5
 	for sgn in [-1.0, 1.0]:
 		var e: float = sgn * (ROOF_HALF + 0.1)
-		box(world, Vector3(0, 1.05, e), Vector3(span, 0.12, 0.12), par)      # top rail
-		box(world, Vector3(e, 1.05, 0), Vector3(0.12, 0.12, span), par)
-		box(world, Vector3(0, 0.08, e), Vector3(span, 0.16, 0.3), par)       # curb
-		box(world, Vector3(e, 0.08, 0), Vector3(0.3, 0.16, span), par)
+		box(world, o + Vector3(0, 1.05, e), Vector3(span, 0.12, 0.12), par)      # top rail
+		box(world, o + Vector3(e, 1.05, 0), Vector3(0.12, 0.12, span), par)
+		box(world, o + Vector3(0, 0.08, e), Vector3(span, 0.16, 0.3), par)       # curb
+		box(world, o + Vector3(e, 0.08, 0), Vector3(0.3, 0.16, span), par)
 		var post := -ROOF_HALF
 		while post <= ROOF_HALF + 0.01:
-			box(world, Vector3(post, 0.55, e), Vector3(0.1, 1.0, 0.1), par)
-			box(world, Vector3(e, 0.55, post), Vector3(0.1, 1.0, 0.1), par)
+			box(world, o + Vector3(post, 0.55, e), Vector3(0.1, 1.0, 0.1), par)
+			box(world, o + Vector3(e, 0.55, post), Vector3(0.1, 1.0, 0.1), par)
 			post += 3.0
-	# Specimen pen (military pickup)
+
+
+## The specimen pen (military pickup).
+static func _pen(world: Node3D, o: Vector3) -> void:
 	var pen_c := Color(0.95, 0.75, 0.2)
-	box(world, Vector3(9.5, 0.03, 9.5), Vector3(7, 0.06, 7), pen_c, false, Vector3.ZERO, 0.5)
+	box(world, o + Vector3(9.5, 0.03, 9.5), Vector3(7, 0.06, 7), pen_c, false, Vector3.ZERO, 0.5)
 	for cx in [PEN_MIN.x, PEN_MAX.x]:
 		for cz in [PEN_MIN.z, PEN_MAX.z]:
-			box(world, Vector3(cx, 0.6, cz), Vector3(0.2, 1.2, 0.2), pen_c, true, Vector3.ZERO, 1.5)
-	label(world, "SPECIMEN PEN\nmilitary pickup", Vector3(9.5, 2.6, 9.5), 64, pen_c)
+			box(world, o + Vector3(cx, 0.6, cz), Vector3(0.2, 1.2, 0.2), pen_c, true, Vector3.ZERO, 1.5)
+	label(world, "SPECIMEN PEN\nmilitary pickup", o + Vector3(9.5, 2.6, 9.5), 64, pen_c)
+
+
+static func _roof(world: Node3D) -> void:
+	_railing(world, Vector3.ZERO)
+	_pen(world, Vector3.ZERO)
 	# The interrupted dinner
 	box(world, Vector3(-5, 0.4, 7), Vector3(2.4, 0.8, 1.2), Color(0.45, 0.3, 0.2))
 	for cx in [-5.6, -4.4]:
@@ -170,7 +286,10 @@ static func _roof(world: Node3D) -> void:
 	box(world, Vector3(4, 0.4, -8), Vector3(1.2, 0.8, 0.8), Color(0.25, 0.35, 0.2))
 	label(world, "MILITARY RADIO", Vector3(4, 1.4, -8), 40, Color(0.6, 1, 0.6))
 	roof_cab = Floors.build_cab(world, ROOF_CAB_FRONT, Color(0.45, 0.45, 0.5))
+	roof_cabs.append(roof_cab)
 	label(world, "ELEVATOR DOWN", ROOF_CAB_FRONT + Vector3(-2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
+	for site in range(1, SITES.size()):   # a zipline post for each destination
+		_zip_post(world, zip_post(0, site), site, 0)
 	var string_light := OmniLight3D.new()
 	string_light.position = Vector3(-6, 3.5, 5)
 	string_light.light_color = Color(1, 0.8, 0.55)
@@ -296,7 +415,7 @@ static func apply_time(progress: float) -> void:
 		return
 	_last_time = progress
 	var t := clampf(progress, 0.0, 1.0)
-	var sp := lerpf(t, 0.2, _calm)   # the calm world is mid-morning, whatever the clock says
+	var sp := t   # the sun is where the clock says, calm or not, so it never jumps at the impact
 	var elev := sun_elevation(sp)
 	var day := 1.0 - smoothstep(0.45, 0.95, t)   # 1 until the afternoon, 0 at midnight
 	var noon := sin(clampf(t / SUNSET, 0.0, 1.0) * PI)
@@ -358,6 +477,19 @@ static func _blocks_crater_view(pos: Vector3, w: float) -> bool:
 	return p.distance_to(closest) < 18.0 + w * 0.5
 
 
+static func _near_site(p: Vector3, r: float) -> bool:
+	var q := Vector2(p.x, p.z)
+	for s in range(1, SITES.size()):
+		if q.distance_to(SITES[s].pos) < r:
+			return true
+		# keep the sky above each zipline clear of buildings
+		var seg: Vector2 = SITES[s].pos
+		var t := clampf(q.dot(seg) / seg.length_squared(), 0.0, 1.0)
+		if q.distance_to(seg * t) < 14.0:
+			return true
+	return false
+
+
 static func _city(world: Node3D) -> void:
 	buildings.clear()
 	var rng := RandomNumberGenerator.new()
@@ -390,7 +522,7 @@ static func _city(world: Node3D) -> void:
 				var d := rng.randf_range(10, 16)
 				var h := rng.randf_range(12, 30) + rng.randf() * minf(dist, 200.0) * 0.3
 				var pos := lc + Vector3(0, ground + 0.3 + h / 2, 0)
-				if _blocks_crater_view(pos, maxf(w, d)):
+				if _blocks_crater_view(pos, maxf(w, d)) or _near_site(pos, SITE_CLEAR):
 					continue
 				box(world, pos, Vector3(w, h, d), Color(0.16, 0.15, 0.16).lightened(rng.randf() * 0.15), false)
 				buildings.append({"pos": pos, "size": Vector3(w, h, d)})
@@ -404,7 +536,7 @@ static func _city(world: Node3D) -> void:
 		var along := rng.randf_range(-190, 190)
 		var on_x := rng.randf() < 0.5
 		var pos := Vector3(road, ground + 0.65, along) if on_x else Vector3(along, ground + 0.65, road)
-		if Vector2(pos.x, pos.z).distance_to(crater2) < 45.0:
+		if Vector2(pos.x, pos.z).distance_to(crater2) < 45.0 or _near_site(pos, SITE_CLEAR):
 			continue
 		var yaw := (0.0 if on_x else PI / 2) + rng.randf_range(-0.5, 0.5)
 		var roll := PI / 2 if rng.randf() < 0.15 else 0.0
@@ -466,3 +598,91 @@ static func _city(world: Node3D) -> void:
 	gl.omni_range = 90
 	world.add_child(gl)
 	gl.add_to_group("crater")
+
+
+# --- The other roofs ----------------------------------------------------------
+
+## A landmark across the city: a tall building whose roof is level with ours, with its own
+## railing, elevator, pen and a zipline post home.
+static func _site_roof(world: Node3D, site: int) -> void:
+	var d: Dictionary = SITES[site]
+	var o := site_origin(site)
+	var tint: Color = d.color
+	var floor_c := Color(0.32, 0.32, 0.34)
+	var pillar_h := -GROUND_Y - SLAB
+	box(world, o + Vector3(0, -SLAB / 2, 0), Vector3(ROOF_HALF * 2, SLAB, ROOF_HALF * 2), floor_c)
+	box(world, o + Vector3(0, -SLAB - pillar_h / 2, 0), Vector3(32, pillar_h, 32), tint.darkened(0.25))
+	buildings.append({"pos": Vector3(o.x, GROUND_Y + (pillar_h + SLAB) / 2, o.z), "size": Vector3(32, pillar_h + SLAB, 32)})
+	_railing(world, o)
+	_pen(world, o)
+	var cab := Floors.build_cab(world, o + ROOF_CAB_FRONT, tint.darkened(0.3))
+	roof_cabs.append(cab)
+	label(world, "ELEVATOR DOWN", o + ROOF_CAB_FRONT + Vector3(-2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
+	_zip_post(world, zip_post(site, 0), 0, site)
+	var stars := "*".repeat(int(d.level) - 1)
+	match site:
+		1:   # hospital: a big red cross and a helipad
+			box(world, o + Vector3(-7, 0.03, 4), Vector3(9, 0.06, 2.4), Color(0.9, 0.1, 0.12), false, Vector3.ZERO, 0.6)
+			box(world, o + Vector3(-7, 0.03, 4), Vector3(2.4, 0.06, 9), Color(0.9, 0.1, 0.12), false, Vector3.ZERO, 0.6)
+			box(world, o + Vector3(-7, 0.02, -8), Vector3(9, 0.05, 9), Color(0.25, 0.27, 0.3), false)
+			box(world, o + Vector3(-9, 0.04, -8), Vector3(0.8, 0.05, 6), Color(1, 0.9, 0.3), false, Vector3.ZERO, 0.8)
+			box(world, o + Vector3(-5, 0.04, -8), Vector3(0.8, 0.05, 6), Color(1, 0.9, 0.3), false, Vector3.ZERO, 0.8)
+			box(world, o + Vector3(-7, 0.04, -8), Vector3(4, 0.05, 0.8), Color(1, 0.9, 0.3), false, Vector3.ZERO, 0.8)
+			box(world, o + Vector3(0, 9, -ROOF_HALF - 0.5), Vector3(14, 6, 0.6), Color(0.95, 0.95, 0.97), false)
+			box(world, o + Vector3(0, 9, -ROOF_HALF - 0.1), Vector3(10, 1.6, 0.2), Color(0.9, 0.1, 0.12), false, Vector3.ZERO, 1.5)
+			box(world, o + Vector3(0, 9, -ROOF_HALF - 0.1), Vector3(1.6, 5, 0.2), Color(0.9, 0.1, 0.12), false, Vector3.ZERO, 1.5)
+			label(world, "MERCY HOSPITAL", o + Vector3(0, 13.5, -ROOF_HALF + 0.3), 96, Color(1, 0.4, 0.4))
+		2:   # mall: a neon sign and a striped awning
+			box(world, o + Vector3(0, 8.5, -ROOF_HALF - 0.5), Vector3(22, 6, 0.6), Color(0.15, 0.1, 0.2), false)
+			box(world, o + Vector3(0, 8.5, -ROOF_HALF - 0.1), Vector3(20, 4.4, 0.2), Color(1.0, 0.25, 0.65), false, Vector3.ZERO, 2.2)
+			for i in 8:
+				box(world, o + Vector3(-ROOF_HALF + 2.5 + i * 4.7, 0.9, ROOF_HALF - 0.4), Vector3(2.4, 0.5, 0.8),
+					Color(0.2, 0.9, 0.9) if i % 2 == 0 else Color(1.0, 0.85, 0.2), false, Vector3.ZERO, 1.0)
+			label(world, "GRAND MALL", o + Vector3(0, 13.0, -ROOF_HALF + 0.3), 110, Color(1, 0.6, 0.85))
+		3:   # amusement park: a ferris wheel beside the roof and string lights
+			var c := o + Vector3(0, 12.0, ROOF_HALF + 8.0)
+			var r := 11.0
+			for i in 24:
+				var a := TAU * i / 24.0
+				var q := c + Vector3(cos(a) * r, sin(a) * r, 0)
+				box(world, q, Vector3(0.5, 0.5, 0.5), Color(0.9, 0.9, 1.0), false, Vector3.ZERO, 1.2)
+				if i % 3 == 0:
+					box(world, q + Vector3(0, -1.0, 0), Vector3(1.4, 1.4, 1.4), Color.from_hsv(float(i) / 24.0, 0.8, 1.0), false, Vector3.ZERO, 1.8)
+			for i in 6:
+				box(world, c, Vector3(r * 2.0, 0.25, 0.25), Color(0.8, 0.8, 0.9), false, Vector3(0, 0, PI * i / 6.0))
+			box(world, c + Vector3(-4.0, -6.0, 0), Vector3(0.6, 13.0, 0.6), Color(0.8, 0.8, 0.9), false, Vector3(0, 0, -0.35))
+			box(world, c + Vector3(4.0, -6.0, 0), Vector3(0.6, 13.0, 0.6), Color(0.8, 0.8, 0.9), false, Vector3(0, 0, 0.35))
+			for i in 10:
+				box(world, o + Vector3(-ROOF_HALF + 2.0 + i * 3.8, 3.4 + sin(i * 1.7) * 0.4, -3.0), Vector3(0.35, 0.35, 0.35),
+					Color.from_hsv(float(i) / 10.0, 0.7, 1.0), false, Vector3.ZERO, 3.0)
+			label(world, "SKYLINE PARK", o + Vector3(0, 7.5, -3.0), 110, Color(1, 0.85, 0.3))
+	label(world, "%s\ndifficulty %d/4  ·  pay x%s" % [d.name, int(d.level), str(d.pay)], o + Vector3(-9.5, 3.2, 12.0), 56, Color(1, 0.9, 0.5))
+
+
+## A zipline post. `to_site` is where it goes.
+static func _zip_post(world: Node3D, base: Vector3, to_site: int, at_site: int) -> void:
+	var d: Dictionary = SITES[to_site]
+	box(world, base + Vector3(0, ZIP_POLE_H / 2, 0), Vector3(0.4, ZIP_POLE_H, 0.4), Color(0.25, 0.25, 0.3))
+	box(world, base + Vector3(0, ZIP_POLE_H, 0), Vector3(1.8, 0.25, 0.25), Color(0.25, 0.25, 0.3))
+	box(world, base + Vector3(0, 0.03, 0), Vector3(ZIP_USE_RADIUS * 1.6, 0.06, ZIP_USE_RADIUS * 1.6), Color(0.3, 0.8, 1.0), false, Vector3.ZERO, 0.6)
+	var text := "ZIPLINE\n%s" % d.name
+	if to_site != 0:
+		text += "\ndifficulty %d/4  ·  pay x%s" % [int(d.level), str(d.pay)]
+	label(world, text, base + Vector3(0, ZIP_POLE_H + 1.8, 0), 56, Color(0.5, 0.9, 1.0))
+
+
+## The cable between our post for `site` and its post back. Drawn as short boxes along a sag.
+static func _zip_line(world: Node3D, site: int) -> void:
+	var a := zip_post(0, site) + Vector3(0, ZIP_POLE_H, 0)
+	var b := zip_post(site, 0) + Vector3(0, ZIP_POLE_H, 0)
+	var steps := 24
+	var prev := a
+	for i in range(1, steps + 1):
+		var k := float(i) / steps
+		var p := a.lerp(b, k)
+		p.y -= ZIP_SAG * sin(k * PI)
+		var mid := (prev + p) / 2.0
+		var dir := (p - prev)
+		var basis := Basis.looking_at(dir.normalized(), Vector3.UP)
+		box(world, mid, Vector3(0.06, 0.06, dir.length() + 0.05), Color(0.1, 0.1, 0.12), false, basis.get_euler())
+		prev = p

@@ -18,13 +18,45 @@ const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), 
 ## "mix" is the share of each species. Deeper floors are bigger and glimmer-heavy.
 ## Floors 10 to 8 are the design you asked for; 7 and 6 are my extrapolation. Tune freely.
 const LIST := [
-	{"number": 10, "cells": Vector2i(7, 7), "count": 14, "mix": {"skitter": 0.75, "brute": 0.20, "glimmer": 0.05}},
-	{"number": 9, "cells": Vector2i(8, 8), "count": 14, "mix": {"skitter": 0.30, "brute": 0.50, "glimmer": 0.20}},
-	{"number": 8, "cells": Vector2i(9, 9), "count": 14, "mix": {"skitter": 0.30, "brute": 0.30, "glimmer": 0.40}},
-	{"number": 7, "cells": Vector2i(10, 10), "count": 14, "mix": {"skitter": 0.20, "brute": 0.30, "glimmer": 0.50}},
-	{"number": 6, "cells": Vector2i(11, 11), "count": 14, "mix": {"skitter": 0.10, "brute": 0.30, "glimmer": 0.60}},
+	{"number": 10, "site": 0, "cells": Vector2i(7, 7), "count": 14, "mix": {"skitter": 0.75, "brute": 0.20, "glimmer": 0.05}},
+	{"number": 9, "site": 0, "cells": Vector2i(8, 8), "count": 14, "mix": {"skitter": 0.30, "brute": 0.50, "glimmer": 0.20}},
+	{"number": 8, "site": 0, "cells": Vector2i(9, 9), "count": 14, "mix": {"skitter": 0.30, "brute": 0.30, "glimmer": 0.40}},
+	{"number": 7, "site": 0, "cells": Vector2i(10, 10), "count": 14, "mix": {"skitter": 0.20, "brute": 0.30, "glimmer": 0.50}},
+	{"number": 6, "site": 0, "cells": Vector2i(11, 11), "count": 14, "mix": {"skitter": 0.10, "brute": 0.30, "glimmer": 0.60}},
+	# The zipline destinations (see Level.SITES): bigger mazes, more specimens, more Glimmers.
+	{"number": 5, "site": 1, "cells": Vector2i(9, 9), "count": 16, "mix": {"skitter": 0.20, "brute": 0.40, "glimmer": 0.40}},
+	{"number": 4, "site": 1, "cells": Vector2i(10, 10), "count": 17, "mix": {"skitter": 0.10, "brute": 0.40, "glimmer": 0.50}},
+	{"number": 3, "site": 1, "cells": Vector2i(11, 11), "count": 18, "mix": {"skitter": 0.05, "brute": 0.35, "glimmer": 0.60}},
+	{"number": 3, "site": 2, "cells": Vector2i(11, 11), "count": 18, "mix": {"skitter": 0.10, "brute": 0.30, "glimmer": 0.60}},
+	{"number": 2, "site": 2, "cells": Vector2i(12, 12), "count": 20, "mix": {"skitter": 0.05, "brute": 0.30, "glimmer": 0.65}},
+	{"number": 1, "site": 2, "cells": Vector2i(13, 13), "count": 22, "mix": {"skitter": 0.00, "brute": 0.30, "glimmer": 0.70}},
+	{"number": 3, "site": 3, "cells": Vector2i(13, 13), "count": 22, "mix": {"skitter": 0.00, "brute": 0.35, "glimmer": 0.65}},
+	{"number": 2, "site": 3, "cells": Vector2i(14, 14), "count": 24, "mix": {"skitter": 0.00, "brute": 0.30, "glimmer": 0.70}},
+	{"number": 1, "site": 3, "cells": Vector2i(15, 15), "count": 26, "mix": {"skitter": 0.00, "brute": 0.25, "glimmer": 0.75}},
 ]
 const SPECIES_ORDER := ["skitter", "brute", "glimmer"]
+
+
+## Indices into LIST of the floors that belong to a site (0 = our building).
+static func site_floors(site: int) -> Array[int]:
+	var out: Array[int] = []
+	for f in LIST.size():
+		if int(LIST[f].site) == site:
+			out.append(f)
+	return out
+
+
+## How deep a floor is within its own site: 0 for the first one.
+static func local_index(f: int) -> int:
+	if f < 0 or f >= LIST.size():
+		return maxi(f, 0)
+	return site_floors(int(LIST[f].site)).find(f)
+
+
+static func site_of(f: int) -> int:
+	if f < 0 or f >= LIST.size():
+		return 0
+	return int(LIST[f].site)
 
 
 ## How many of each species a floor holds. The shares rarely divide evenly, so the
@@ -191,7 +223,8 @@ static func light_energy(progress: float) -> float:
 
 
 static func light_color(f: int, progress: float) -> Color:
-	var col := Color(1.0, 0.85, 0.7).lerp(Color(1.0, 0.3, 0.25), float(f) / float(LIST.size() - 1))
+	var n := site_floors(site_of(f)).size()
+	var col := Color(1.0, 0.85, 0.7).lerp(Color(1.0, 0.3, 0.25), float(local_index(f)) / float(maxi(1, n - 1)))
 	return col.lerp(Color(0.9, 0.1, 0.1), 0.5 * smoothstep(0.5, 1.0, progress))
 
 
@@ -270,7 +303,7 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "ExpeditionFloor"
 	parent.add_child(root)
-	var wc := Color(0.5, 0.47, 0.44).darkened(0.06 * f)
+	var wc := Color(0.5, 0.47, 0.44).darkened(0.06 * local_index(f))
 	var fc := Color(0.27, 0.27, 0.3)
 	var W := w * CELL
 	var H := h * CELL

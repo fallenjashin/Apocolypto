@@ -30,6 +30,10 @@ var elevator_root: Control
 var elevator_list: VBoxContainer
 var elevator_title: Label
 var elevator_open := false
+var menu_root: Control
+var menu_open := false
+var menu_note: Label
+var menu_btns := {}
 
 
 func _ready() -> void:
@@ -91,10 +95,11 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB (on the roof): military store\nE inside the elevator: use its panel\nEsc: free the mouse"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB (on the roof): military store\nE at the elevator panel or a zipline post\nEsc: menu (restart day, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
+	_build_pause()
 
 
 func _build_shop() -> void:
@@ -157,6 +162,70 @@ func _build_elevator() -> void:
 	v.add_child(foot)
 
 
+func _build_pause() -> void:
+	menu_root = CenterContainer.new()
+	menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.visible = false
+	add_child(menu_root)
+	var panel := PanelContainer.new()
+	menu_root.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 26)
+	panel.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.custom_minimum_size.x = 380
+	margin.add_child(v)
+	var title := Label.new()
+	title.text = "MENU"
+	title.add_theme_font_size_override("font_size", 34)
+	v.add_child(title)
+	menu_note = Label.new()
+	menu_note.add_theme_font_size_override("font_size", 14)
+	menu_note.modulate = Color(1, 1, 1, 0.7)
+	menu_note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(menu_note)
+	var defs := [
+		["resume", "Resume", func(): game.close_menu()],
+		["day", "Restart this day", func():
+			game.close_menu()
+			game.request_restart_day.rpc_id(1)],
+		["run", "Start a new run (day 1)", func():
+			game.close_menu()
+			game.request_new_run.rpc_id(1)],
+		["quit", "Quit game", func(): get_tree().quit()],
+	]
+	for d in defs:
+		var b := Button.new()
+		b.text = d[1]
+		b.custom_minimum_size = Vector2(0, 44)
+		b.pressed.connect(d[2])
+		v.add_child(b)
+		menu_btns[d[0]] = b
+	var foot := Label.new()
+	foot.text = "The game doesn't pause. Your crew keeps playing.   Esc to close."
+	foot.add_theme_font_size_override("font_size", 14)
+	foot.modulate = Color(1, 1, 1, 0.7)
+	v.add_child(foot)
+
+
+func open_menu() -> void:
+	menu_open = true
+	menu_root.visible = true
+	var host: bool = game.multiplayer.is_server()
+	menu_note.text = "Day %d of %d  ·  bank $%d.\nRestarting the day puts the bank and upgrades back to how they were at dawn." % [game.day, Game.DAYS, game.credits] \
+		if host else "Only the host can restart the day or the run."
+	menu_btns.day.disabled = not host or game.phase == Game.Phase.SUMMARY or game.phase == Game.Phase.WON
+	menu_btns.run.disabled = not host
+
+
+func close_menu() -> void:
+	menu_open = false
+	menu_root.visible = false
+
+
 func open_elevator() -> void:
 	elevator_open = true
 	elevator_root.visible = true
@@ -176,16 +245,18 @@ func refresh_elevator() -> void:
 	for c in elevator_list.get_children():
 		elevator_list.remove_child(c)
 		c.queue_free()
-	if where == 0:
-		elevator_title.text = "ELEVATOR  ·  roof"
-		for f in Floors.LIST.size():
+	if where != 1:
+		var site := Level.site_of_slot(where)
+		var pay: float = Level.SITES[site].pay
+		elevator_title.text = "ELEVATOR  ·  %s" % ("roof" if site == 0 else Level.SITES[site].name)
+		for f in Floors.site_floors(site):
 			var d: Dictionary = Floors.LIST[f]
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 18)
 			var info := VBoxContainer.new()
 			info.custom_minimum_size.x = 520
 			var name_lbl := Label.new()
-			name_lbl.text = "Floor %d   ·   %d specimens   ·   avg $%d each" % [d.number, d.count, roundi(Floors.average_value(f))]
+			name_lbl.text = "Floor %d   ·   %d specimens   ·   avg $%d each" % [d.number, d.count, roundi(Floors.average_value(f) * pay)]
 			name_lbl.add_theme_font_size_override("font_size", 20)
 			info.add_child(name_lbl)
 			var mix := Label.new()
@@ -204,7 +275,8 @@ func refresh_elevator() -> void:
 			row.add_child(btn)
 			elevator_list.add_child(row)
 	elif where == 1:
-		elevator_title.text = "ELEVATOR  ·  floor %d" % int(Floors.LIST[game.active_floor].number)
+		elevator_title.text = "ELEVATOR  ·  floor %d" % int(Floors.LIST[game.active_floor].number) \
+			+ ("" if game.active_site() == 0 else "  ·  " + Level.SITES[game.active_site()].name)
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(260, 44)
 		btn.text = "Ride up to the roof"
@@ -309,7 +381,7 @@ func _build_menu() -> Control:
 	title.add_theme_font_size_override("font_size", 48)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Prototype 1: capture & haul  ·  build 12"
+	sub.text = "Prototype 1: capture & haul  ·  build 13"
 	v.add_child(sub)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -452,9 +524,15 @@ func _process(delta: float) -> void:
 	var bar := "#".repeat(p.charges) + "-".repeat(maxi(0, p.max_charges() - p.charges))
 	var where := Level.floor_of(p.global_position.y)
 	var recharge := "  (recharging)" if where == 0 and p.charges < p.max_charges() else ""
-	var store_hint := "\nPress B to open the store" if where == 0 and not shop_open else ""
+	var store_hint := "\nPress B to open the store" if where == 0 and not shop_open and Level.site_of(p.global_position) == 0 else ""
 	if game.cab_of(p.global_position) >= 0 and not elevator_open:
 		store_hint += "\nPress E to use the elevator"
+	var zdest := Level.zip_dest(p.global_position)
+	if zdest >= 0 and game.cab_of(p.global_position) < 0 and not p.zipping:
+		var z: Dictionary = Level.SITES[zdest]
+		store_hint += "\nPress E to zipline to %s" % z.name
+		if zdest > 0:
+			store_hint += "  (difficulty %d/4, pays x%s, more Stalkers)" % [int(z.level), str(z.pay)]
 	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, store_hint]
 	var held := game.held_spec_of(p.peer_id)
 	if held:

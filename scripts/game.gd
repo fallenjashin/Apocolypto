@@ -50,10 +50,12 @@ var active_floor := -1        # which expedition floor exists right now (-1 = no
 var floor_seed := 0
 var floor_info := {}          # what Floors.build returned for the active floor
 var floor_runs := 0           # how many floors have been opened (makes each maze different)
-var doors := [false, false]   # elevator doors closed? [roof, floor]
+var doors := [false, false, false, false, false]   # elevator doors closed? See Level.door_slot
 var hp := {}                  # peer id -> health. The host is the truth; others get copies
 var dead := {}                # peer id -> true once killed (until the next day)
 var deaths_today := 0         # host only
+var zipping := {}             # host only: peer id -> seconds left on its zipline ride
+var day_start := {}           # host only: bank and upgrades when the day began (for restarting it)
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
 var stalker_t := 0.0          # host only
@@ -243,11 +245,17 @@ func spawn_specimen(sp: String, min_player_dist := 12.0) -> void:
 # --- The elevator and the floors ---------------------------------------------
 
 func cab_of(pos: Vector3) -> int:
-	if Floors.in_zone(Level.roof_cab, pos):
-		return 0
+	for s in Level.roof_cabs.size():
+		if Floors.in_zone(Level.roof_cabs[s], pos):
+			return Level.door_slot(s)
 	if Floors.in_zone(floor_info.get("cab", {}), pos):
 		return 1
 	return -1
+
+
+## The site whose floors are open (0 when none is).
+func active_site() -> int:
+	return Floors.site_of(active_floor)
 
 
 func players_on_floor() -> int:
@@ -260,8 +268,10 @@ func players_on_floor() -> int:
 
 func location_name(p: Player) -> String:
 	if Level.floor_of(p.global_position.y) == 0 or active_floor < 0:
-		return "ROOF (camp)"
-	return "FLOOR %d" % int(Floors.LIST[active_floor].number)
+		var s := Level.site_of(p.global_position)
+		return Level.SITES[maxi(s, 0)].roof
+	var prefix: String = "" if active_site() == 0 else Level.SITES[active_site()].name.to_upper() + " · "
+	return "%sFLOOR %d" % [prefix, int(Floors.LIST[active_floor].number)]
 
 
 ## Why `p` can't ride to `target` (-1 = the roof, 0.. = a floor) right now. "" means they can.
@@ -271,9 +281,12 @@ func travel_problem(p: Player, target: int) -> String:
 	var where := cab_of(p.global_position)
 	if where < 0:
 		return "Stand inside the elevator first."
-	if where == 0:
+	if where != 1:
+		var here := Level.site_of_slot(where)
 		if target < 0 or target >= Floors.LIST.size():
 			return "Pick a floor."
+		if Floors.site_of(target) != here:
+			return "This elevator only serves %s." % Level.SITES[here].name
 		if active_floor >= 0 and active_floor != target and players_on_floor() > 0:
 			return "The crew is down on floor %d. The elevator serves one floor at a time." % int(Floors.LIST[active_floor].number)
 	elif target != -1:
@@ -299,7 +312,9 @@ func request_travel(target: int) -> void:
 ## Server only. Rides everyone standing in the cab to the other end, plus any
 ## specimens in there with them (that is how you bring loot up).
 func _travel(p: Player, target: int) -> void:
-	var from_cab: Dictionary = Level.roof_cab if cab_of(p.global_position) == 0 else floor_info.cab
+	var from_where := cab_of(p.global_position)
+	var from_cab: Dictionary = Level.roof_cabs[Level.site_of_slot(from_where)] if from_where != 1 else floor_info.cab
+	var up_site := active_site()
 	var riders: Array[Player] = []
 	for c in players_root.get_children():
 		if Floors.in_zone(from_cab, (c as Node3D).global_position) and not is_dead((c as Player).peer_id):
@@ -312,7 +327,7 @@ func _travel(p: Player, target: int) -> void:
 		if active_floor >= 0:
 			_deactivate_floor()
 		_activate_floor(target)
-	var to_cab: Dictionary = Level.roof_cab if target < 0 else floor_info.cab
+	var to_cab: Dictionary = Level.roof_cabs[up_site] if target < 0 else floor_info.cab
 	var src: Vector3 = from_cab.zone_c
 	var dst: Vector3 = to_cab.zone_c
 	for r in riders:
@@ -327,7 +342,7 @@ func _travel(p: Player, target: int) -> void:
 	if target >= 0:
 		_broadcast("The crew rides down to floor %d." % int(Floors.LIST[target].number))
 	else:
-		_broadcast("The crew rides up to the roof.")
+		_broadcast("The crew rides up to the roof." if up_site == 0 else "The crew rides up to the %s roof." % Level.SITES[up_site].name)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -382,8 +397,8 @@ func _build_floor(idx: int, seed_v: int) -> void:
 
 
 func _apply_doors() -> void:
-	if Level.roof_cab.has("door"):
-		Floors.set_door(Level.roof_cab.door, doors[0])
+	for s in Level.roof_cabs.size():
+		Floors.set_door(Level.roof_cabs[s].door, doors[Level.door_slot(s)])
 	if floor_info.has("cab"):
 		Floors.set_door(floor_info.cab.door, doors[1])
 
@@ -416,8 +431,13 @@ func toggle_elevator() -> void:
 		close_elevator()
 		return
 	var p := local_player()
-	if p == null or cab_of(p.global_position) < 0:
-		hud.toast("Step inside the elevator and press E at its panel.")
+	if p == null or is_dead(p.peer_id):
+		return
+	if cab_of(p.global_position) < 0 and Level.zip_dest(p.global_position) >= 0 and not p.zipping:
+		request_zip.rpc_id(1)
+		return
+	if cab_of(p.global_position) < 0:
+		hud.toast("Step inside the elevator and press E at its panel, or stand at a zipline post and press E.")
 		return
 	if hud.shop_open:
 		close_shop()
@@ -428,6 +448,99 @@ func toggle_elevator() -> void:
 func close_elevator() -> void:
 	hud.close_elevator()
 	capture_mouse()
+
+
+# --- Ziplines ----------------------------------------------------------------
+
+## Why `p` can't ride the zipline they're standing at right now ("" = they can).
+func zip_problem(p: Player) -> String:
+	if phase != Phase.PLAYING:
+		return "The ziplines only run while the day's clock is running."
+	if is_dead(p.peer_id):
+		return "You can't ride while dead."
+	if Level.zip_dest(p.global_position) < 0:
+		return "Stand at a zipline post first."
+	if zipping.has(p.peer_id):
+		return "You're already on the line."
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_zip() -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	var p := get_player(id)
+	if p == null:
+		return
+	var problem := zip_problem(p)
+	if problem != "":
+		notify.rpc_id(id, problem)
+		return
+	var from_site := Level.site_of(p.global_position)
+	var to_site := Level.zip_dest(p.global_position)
+	for s in specimens():   # you can't carry loot along the line: let go of it
+		if id in s.held_by:
+			_remove_holder(s, id)
+	var landing := Level.zip_landing(from_site, to_site)
+	var dur := Level.zip_time(p.global_position, landing)
+	zipping[id] = dur + 0.5
+	zip_go.rpc(id, p.global_position, landing, dur)
+	_broadcast("%s rides the zipline to %s." % [p.tag.text, Level.SITES[to_site].name])
+
+
+@rpc("authority", "call_local", "reliable")
+func zip_go(id: int, from: Vector3, to: Vector3, dur: float) -> void:
+	var p := local_player()
+	if p and p.peer_id == id:
+		if hud.shop_open:
+			close_shop()
+		if hud.elevator_open:
+			close_elevator()
+		p.start_zip(from, to, dur)
+
+
+# --- The pause menu and restarting -------------------------------------------
+
+func toggle_menu() -> void:
+	if hud.menu_open:
+		close_menu()
+		return
+	if hud.shop_open:
+		close_shop()
+	if hud.elevator_open:
+		close_elevator()
+	hud.open_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func close_menu() -> void:
+	hud.close_menu()
+	capture_mouse()
+
+
+## Host only: start the current day over. The bank, upgrades and delivered count go back
+## to how they were when the day began, and everyone returns to camp.
+@rpc("any_peer", "call_local", "reliable")
+func request_restart_day() -> void:
+	if not multiplayer.is_server() or _sender() != 1:
+		return
+	if phase == Phase.SUMMARY or phase == Phase.WON or day_start.is_empty():
+		return
+	credits = int(day_start.credits)
+	delivered = int(day_start.delivered)
+	upgrades = day_start.upgrades.duplicate()
+	_begin_day(BRIEFING_SECONDS)
+	_broadcast("The host restarted day %d." % day)
+
+
+## Host only: back to day 1 with an empty bank.
+@rpc("any_peer", "call_local", "reliable")
+func request_new_run() -> void:
+	if not multiplayer.is_server() or _sender() != 1:
+		return
+	new_run()
+	_broadcast("The host started a new run.")
 
 
 # --- Queries used by players, specimens, HUD ---------------------------------
@@ -556,6 +669,8 @@ func new_run(briefing := BRIEFING_SECONDS) -> void:
 
 ## Server only. Resets the building for a new day: fresh specimens, crew back on the roof.
 func _begin_day(briefing: float) -> void:
+	day_start = {"credits": credits, "delivered": delivered, "upgrades": upgrades.duplicate()}
+	zipping.clear()
 	phase = Phase.BRIEFING
 	phase_t = briefing
 	time_left = DAY_SECONDS
@@ -572,7 +687,8 @@ func _begin_day(briefing: float) -> void:
 	for s in specimens():   # a new day: nothing left over, on the roof or below
 		s.queue_free()
 	_deactivate_floor()
-	set_door.rpc(0, false)
+	for s in Level.SITES.size():
+		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
 	reset_players.rpc()
 	_broadcast("Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
@@ -719,7 +835,8 @@ func hunters() -> Array[Specimen]:
 ## How many hunters the floor should have by now: none in the morning, more as night
 ## falls, and more on the deeper floors.
 static func stalker_target(progress: float, floor_idx: int) -> int:
-	return mini(8, int(floor(smoothstep(0.35, 1.0, progress) * (2.0 + floor_idx))))
+	var danger: float = Level.SITES[Floors.site_of(floor_idx)].danger
+	return mini(8, int(floor(smoothstep(0.35, 1.0, progress) * (2.0 + Floors.local_index(floor_idx)) * danger)))
 
 
 ## Server only.
@@ -774,6 +891,10 @@ func net_health(h: Dictionary) -> void:
 ## Server only, once per tick of the running day: healing, hunters arriving, doors being forced.
 func _tick_danger(dt: float) -> void:
 	door_lock = maxf(0.0, door_lock - dt)
+	for id in zipping.keys():
+		zipping[id] -= dt
+		if zipping[id] <= 0.0:
+			zipping.erase(id)
 	for p in alive_players():
 		var cur := hp_of(p.peer_id)
 		if cur >= MAX_HP:
@@ -838,8 +959,8 @@ func request_buy(id: String) -> void:
 	var problem := ""
 	if p == null or is_dead(buyer):
 		return
-	if Level.floor_of(p.global_position.y) != 0:
-		problem = "The store is on the roof."
+	if Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
+		problem = "The store is on the home roof."
 	else:
 		problem = buy_problem(id)
 	if problem != "":
@@ -923,13 +1044,15 @@ func toggle_shop() -> void:
 		close_shop()
 		return
 	var p := local_player()
-	if p == null or Level.floor_of(p.global_position.y) != 0:
-		hud.toast("The store is up on the roof. Bring your catch up first.")
+	if p == null or Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
+		hud.toast("The store is on the home roof. Bring your catch up first.")
 		return
 	if phase == Phase.WON or phase == Phase.LOST:
 		return
 	if hud.elevator_open:
 		close_elevator()
+	if hud.menu_open:
+		close_menu()
 	hud.open_shop()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -1012,9 +1135,10 @@ func _physics_process(delta: float) -> void:
 	var run_over := phase == Phase.WON or phase == Phase.LOST
 	for s in specimens():
 		var hostile := bool(s.spec.get("hostile", false))
-		if Level.in_pen(s.global_position) and not hostile:
+		var pen := Level.pen_site(s.global_position)
+		if pen >= 0 and not hostile:
 			if not run_over:
-				_deliver(s)
+				_deliver(s, pen)
 		elif Level.fell_out(s.global_position.y):
 			if not hostile:
 				respawn_queue.append([2.0, s.species])
@@ -1025,8 +1149,8 @@ func _physics_process(delta: float) -> void:
 		spawn_specimen(respawn_queue.pop_front()[1])
 
 
-func _deliver(s: Specimen) -> void:
-	var value: int = s.spec.value
+func _deliver(s: Specimen, site := 0) -> void:
+	var value: int = roundi(float(s.spec.value) * float(Level.SITES[site].pay))
 	credits += value
 	earned_today += value
 	delivered += 1
@@ -1164,10 +1288,17 @@ func _selftest() -> void:
 	_check(Floors.counts(0) == {"skitter": 10, "brute": 3, "glimmer": 1}, "floor 10 (75/20/5) holds 10 skitters, 3 brutes, 1 glimmer")
 	_check(Floors.counts(2) == {"skitter": 4, "brute": 4, "glimmer": 6}, "floor 8 (30/30/40) holds 4 skitters, 4 brutes, 6 glimmers")
 	var rising := true
-	for i in range(1, avgs.size()):
-		if avgs[i] <= avgs[i - 1]:
+	var home_floors := Floors.site_floors(0)
+	for i in range(1, home_floors.size()):
+		if avgs[home_floors[i]] <= avgs[home_floors[i - 1]]:
 			rising = false
-	_check(rising, "deeper floors pay more per specimen on average (%s)" % ", ".join(avgs.map(func(a): return "$%d" % roundi(a))))
+	_check(rising, "deeper floors in our building pay more per specimen on average (%s)" % ", ".join(home_floors.map(func(f): return "$%d" % roundi(avgs[f]))))
+	var sites_ok := Level.SITES.size() == 4
+	for si in range(1, Level.SITES.size()):
+		sites_ok = sites_ok and Floors.site_floors(si).size() >= 3 and Level.SITES[si].level > Level.SITES[si - 1].level \
+			and Level.SITES[si].pay > Level.SITES[si - 1].pay and Level.SITES[si].danger > Level.SITES[si - 1].danger \
+			and Floors.average_value(Floors.site_floors(si)[0]) * Level.SITES[si].pay > Floors.average_value(Floors.site_floors(si - 1)[0]) * Level.SITES[si - 1].pay
+	_check(sites_ok, "hospital, mall and park each have 3+ floors and get harder, riskier and better paying in that order")
 	print("Mazes:")
 	var m1 := Floors.generate(123, 8, 8)
 	var m2 := Floors.generate(123, 8, 8)
@@ -1669,6 +1800,105 @@ func _selftest() -> void:
 	mate.queue_free()
 	new_run(0.1)
 	await get_tree().physics_frame
+	print("Sites and ziplines:")
+	_check(Level.roof_cabs.size() == Level.SITES.size() and Level.roof_cab == Level.roof_cabs[0], "every site roof has its own elevator")
+	var pens_ok := true
+	for si in Level.SITES.size():
+		pens_ok = pens_ok and Level.pen_site(Level.site_origin(si) + Vector3(9.5, 1.0, 9.5)) == si
+	_check(pens_ok and Level.pen_site(Vector3(9.5, 1.0, 9.5) + Vector3(0, 0, 60)) == -1, "every roof has its own pen")
+	var zip_ok := true
+	for si in range(1, Level.SITES.size()):
+		zip_ok = zip_ok and Level.zip_dest(Level.zip_post(0, si)) == si and Level.zip_dest(Level.zip_post(si, 0)) == 0 \
+			and Level.site_of(Level.zip_landing(0, si)) == si and Level.site_of(Level.zip_landing(si, 0)) == 0
+	_check(zip_ok, "each destination has a post at home and one back, and riders land on the right roof")
+	_check(Level.zip_dest(Vector3(-5, 0.05, -3)) == -1, "away from the posts there's nothing to ride")
+	var ride_ok := true
+	for k in 11:
+		ride_ok = ride_ok and Level.zip_pos(Level.zip_post(0, 1), Level.zip_landing(0, 1), k / 10.0).y > -1.0
+	_check(ride_ok, "a rider stays above the roof the whole way (never counts as down on a floor)")
+	new_run(0.1)
+	tick_run(0.2)
+	time_left = DAY_SECONDS
+	p.global_position = Level.zip_post(0, 1) + Vector3(0, 0.05, 0.4)
+	var carried := specimen_spawner.spawn(["Q1", "skitter", p.global_position + Vector3(1, 1, 0)]) as Specimen
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, "Q1", true)
+	var was_held := carried.held_by.size() > 0
+	phase = Phase.BRIEFING
+	request_zip.rpc_id(1)
+	_check(not p.zipping, "the ziplines are shut until the day's clock starts")
+	phase = Phase.PLAYING
+	request_zip.rpc_id(1)
+	_check(p.zipping and zipping.has(1) and carried.held_by.size() == 0 and was_held, "pressing E at a post starts the ride, and you let go of any loot")
+	var steps := 0
+	while p.zipping and steps < 1000:
+		p._zip_step(0.1)
+		steps += 1
+	_check(not p.zipping and Level.site_of(p.global_position) == 1 and Level.floor_of(p.global_position.y) == 0, "the ride ends on the hospital roof (%.1f s)" % (steps * 0.1))
+	carried.queue_free()
+	_check(location_name(p) == "MERCY HOSPITAL roof", "and the HUD names where you are")
+	request_buy.rpc_id(1, "coils")
+	_check(level_of("coils") == 0, "the store only works on the home roof")
+	var z_cab_spot: Vector3 = Level.roof_cabs[1].zone_c + Vector3(0, -0.95, 0)
+	p.global_position = z_cab_spot
+	_check(cab_of(p.global_position) == Level.door_slot(1), "the hospital elevator is its own cab")
+	var home_floor := Floors.site_floors(0)[0]
+	var hosp_floor := Floors.site_floors(1)[0]
+	request_travel.rpc_id(1, home_floor)
+	_check(active_floor == -1, "it won't take you to one of our building's floors")
+	request_travel.rpc_id(1, hosp_floor)
+	_check(active_floor == hosp_floor and Level.floor_of(p.global_position.y) != 0, "it takes you to a hospital floor")
+	_check(location_name(p).begins_with("MERCY HOSPITAL"), "the floor is labelled with the site")
+	request_travel.rpc_id(1, -1)
+	_check(Level.site_of(p.global_position) == 1 and active_floor == -1, "and the elevator up lands you back on the hospital roof")
+	var st_early := stalker_target(0.9, Floors.site_floors(1)[0])
+	var st_park := stalker_target(0.9, Floors.site_floors(3)[0])
+	_check(st_park > stalker_target(0.9, home_floor) and st_park >= st_early, "the park throws more Stalkers at you than home (%d vs %d)" % [st_park, stalker_target(0.9, home_floor)])
+	var z_bank_before := credits
+	var pay_sp := specimen_spawner.spawn(["Q2", "glimmer", Level.site_origin(1) + Vector3(9.5, 0.7, 9.5)]) as Specimen
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(not is_instance_valid(pay_sp) or pay_sp.is_queued_for_deletion(), "a specimen dropped in the hospital pen is collected")
+	_check(credits - z_bank_before == roundi(float(Specimen.SPECIES.glimmer.value) * 1.5), "a delivery at the hospital pays x1.5 (+$%d)" % (credits - z_bank_before))
+	print("Menu and restarting:")
+	new_run(0.1)
+	tick_run(0.2)
+	credits = 500
+	upgrades = {}
+	_begin_day(0.1)
+	var bank_at_dawn := credits
+	credits = 900
+	delivered = 7
+	upgrades = {"battery": 2}
+	request_restart_day.rpc_id(1)
+	_check(credits == bank_at_dawn and delivered != 7 and upgrades.is_empty() and phase == Phase.BRIEFING and time_left == DAY_SECONDS,
+		"restarting the day puts the bank, upgrades and clock back to dawn")
+	_check(Level.site_of(p.global_position) == 0, "and everyone is back on the home roof")
+	day = 3
+	request_restart_day.rpc_id(1)
+	_check(day == 3, "a restart keeps you on the same day")
+	phase = Phase.WON
+	var won_credits := credits
+	credits = 12345
+	request_restart_day.rpc_id(1)
+	_check(credits == 12345, "you can't restart a day once the run is won")
+	credits = won_credits
+	request_new_run.rpc_id(1)
+	_check(day == 1 and credits == 0 and phase == Phase.BRIEFING, "a new run from the menu goes back to day 1 with an empty bank")
+	toggle_menu()
+	_check(hud.menu_open and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Esc opens the menu")
+	toggle_menu()
+	_check(not hud.menu_open, "Esc again closes it")
+	Level.set_calm(1.0)
+	Level.apply_time(0.0)
+	var yaw_calm: float = Level._sun.rotation_degrees.y
+	var pitch_calm: float = Level._sun.rotation_degrees.x
+	Level.set_calm(0.0)
+	Level.apply_time(0.0)
+	_check(is_equal_approx(yaw_calm, Level._sun.rotation_degrees.y) and is_equal_approx(pitch_calm, Level._sun.rotation_degrees.x),
+		"the sun is in the same place before and after the impact")
+	new_run(0.1)
+	await get_tree().physics_frame
 	print("Day clock:")
 	_check(clock_text(0.0) == "6:00 AM" and clock_text(0.5) == "3:00 PM" and clock_text(1.0) == "12:00 AM",
 		"the clock runs from %s to %s" % [clock_text(0.0), clock_text(1.0)])
@@ -1889,6 +2119,29 @@ func _shot() -> void:
 		p.head.rotation.x = clampf(asin(clampf(to_sun.y, -1, 1)) - 0.25, -1.2, 1.45)
 		await _wait(0.3)
 		get_viewport().get_texture().get_image().save_png("%s/sun%d.png" % [dir, int(frac * 100)])
+	time_left = DAY_SECONDS
+	for sv in [[0, Vector3(-3, 0.05, 6), Vector3(16, 6, 14.8)], [1, Vector3(3, 0.05, 3), Vector3(-6, 6, -22)], [2, Vector3(0, 0.05, 6), Vector3(0, 8, -22)], [3, Vector3(0, 0.05, -2), Vector3(0, 12, 26)]]:
+		var o := Level.site_origin(sv[0])
+		p.global_position = o + sv[1]
+		var d: Vector3 = (o + sv[2]) - p.global_position - Vector3(0, 1.6, 0)
+		p.rotation.y = atan2(-d.x, -d.z)
+		p.head.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+		await _wait(0.7)
+		get_viewport().get_texture().get_image().save_png("%s/site%d.png" % [dir, sv[0]])
+	p.global_position = Level.zip_post(0, 1) + Vector3(0, 0.05, 0.5)
+	p.rotation.y = atan2(130.0, -70.0) + PI
+	p.head.rotation.x = 0.1
+	time_left = DAY_SECONDS * 0.9
+	await _wait(0.4)
+	get_viewport().get_texture().get_image().save_png("%s/zip_start.png" % dir)
+	request_zip.rpc_id(1)
+	await _wait(2.5)
+	get_viewport().get_texture().get_image().save_png("%s/zip_mid.png" % dir)
+	hud.open_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _wait(0.4)
+	get_viewport().get_texture().get_image().save_png("%s/menu.png" % dir)
+	hud.close_menu()
 	time_left = DAY_SECONDS
 	await _wait(6.0)
 	i = 0

@@ -94,6 +94,32 @@ func setup(id: int, g: Game) -> void:
 	set_multiplayer_authority(id)
 
 
+var zipping := false
+var zip_from := Vector3.ZERO
+var zip_to := Vector3.ZERO
+var zip_dur := 1.0
+var zip_t := 0.0
+
+
+## Starts riding a zipline: input is ignored until the ride is over.
+func start_zip(a: Vector3, b: Vector3, dur: float) -> void:
+	zip_from = a
+	zip_to = b
+	zip_dur = maxf(dur, 0.1)
+	zip_t = 0.0
+	zipping = true
+	velocity = Vector3.ZERO
+
+
+func _zip_step(delta: float) -> void:
+	zip_t += delta
+	var k := clampf(zip_t / zip_dur, 0.0, 1.0)
+	global_position = Level.zip_pos(zip_from, zip_to, k)
+	velocity = Vector3.ZERO
+	if k >= 1.0:
+		zipping = false
+
+
 func _process(_delta: float) -> void:
 	var alive := not game.is_dead(peer_id)
 	if not is_multiplayer_authority():
@@ -112,6 +138,7 @@ func _ready() -> void:
 
 ## A new day: back to camp with a full prod and empty hands.
 func reset_for_day() -> void:
+	zipping = false
 	global_position = game.roof_spawn(peer_id)
 	velocity = Vector3.ZERO
 	charges = max_charges()
@@ -144,13 +171,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif game.hud.elevator_open:
 			game.close_elevator()
 		else:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			game.toggle_menu()
 	elif event.is_action_pressed("shop"):
 		game.toggle_shop()
 	elif event.is_action_pressed("interact"):
 		game.toggle_elevator()
 	elif event.is_action_pressed("prod"):
-		if game.hud.shop_open or game.hud.elevator_open:
+		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open:
 			return   # clicking the world shouldn't close a panel by accident
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			game.capture_mouse()
@@ -161,6 +188,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
+		return
+	if zipping:
+		_zip_step(delta)
 		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
