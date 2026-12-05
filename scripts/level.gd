@@ -17,8 +17,9 @@ const DEEPEST := 3
 const PEN_MIN := Vector3(6.0, -0.5, 6.0)
 const PEN_MAX := Vector3(13.0, 5.0, 13.0)
 const CRATER_POS := Vector3(95, GROUND_Y + 4.6, -70)
-## The elevator on the roof: door middle (the cab extends west from here).
-const ROOF_CAB_FRONT := Vector3(12.0, 0.0, -4.0)
+## The elevator on every roof: it stands against the east wall and its door faces west, toward
+## the middle of the building. This is the door's middle; the cab extends east from here.
+const ROOF_CAB_FRONT := Vector3(13.5, 0.0, 0.0)
 
 ## Where the ziplines go. Site 0 is our building; the others are landmarks across the city
 ## with a roof at the same height as ours. Harder sites pay more per specimen and have more
@@ -38,6 +39,7 @@ const SITE_CLEAR := 46.0   # no random city buildings this close to a landmark
 static var _mats := {}
 static var roof_cabs: Array = []   # one elevator per site roof, same order as SITES
 static var roof_cab := {}   # the roof elevator: {door, zone_c, zone_h, panel}
+static var restaurant: Restaurant   # the home roof: diners, tables, cage and radio
 static var _env: Environment
 static var _sun: DirectionalLight3D
 static var _sky: ProceduralSkyMaterial
@@ -278,25 +280,14 @@ static func _pen(world: Node3D, o: Vector3) -> void:
 
 static func _roof(world: Node3D) -> void:
 	_railing(world, Vector3.ZERO)
-	_pen(world, Vector3.ZERO)
-	# The interrupted dinner
-	box(world, Vector3(-5, 0.4, 7), Vector3(2.4, 0.8, 1.2), Color(0.45, 0.3, 0.2))
-	for cx in [-5.6, -4.4]:
-		box(world, Vector3(cx, 0.88, 7), Vector3(0.08, 0.16, 0.08), Color(1, 0.6, 0.2), false, Vector3.ZERO, 4.0)
-	label(world, "dinner (interrupted)", Vector3(-5, 1.6, 7), 40)
-	box(world, Vector3(4, 0.4, -8), Vector3(1.2, 0.8, 0.8), Color(0.25, 0.35, 0.2))
-	label(world, "MILITARY RADIO", Vector3(4, 1.4, -8), 40, Color(0.6, 1, 0.6))
-	roof_cab = Floors.build_cab(world, ROOF_CAB_FRONT, Color(0.45, 0.45, 0.5))
+	restaurant = Restaurant.new()
+	world.add_child(restaurant)
+	restaurant.build()   # tables, plants, lights, people, and the cage and radio the helicopters bring
+	roof_cab = Floors.build_cab(world, ROOF_CAB_FRONT, Color(0.45, 0.45, 0.5), -1.0)
 	roof_cabs.append(roof_cab)
-	label(world, "ELEVATOR DOWN", ROOF_CAB_FRONT + Vector3(-2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
+	label(world, "ELEVATOR DOWN", ROOF_CAB_FRONT + Vector3(2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
 	for site in range(1, SITES.size()):   # a zipline post for each destination
 		_zip_post(world, zip_post(0, site), site, 0)
-	var string_light := OmniLight3D.new()
-	string_light.position = Vector3(-6, 3.5, 5)
-	string_light.light_color = Color(1, 0.8, 0.55)
-	string_light.light_energy = 1.2
-	string_light.omni_range = 20
-	world.add_child(string_light)
 
 
 static func _sky_ball(world: Node3D, radius: float, m: Material) -> MeshInstance3D:
@@ -638,9 +629,9 @@ static func _site_roof(world: Node3D, site: int) -> void:
 	buildings.append({"pos": Vector3(o.x, GROUND_Y + (pillar_h + SLAB) / 2, o.z), "size": Vector3(32, pillar_h + SLAB, 32)})
 	_railing(world, o)
 	_pen(world, o)
-	var cab := Floors.build_cab(world, o + ROOF_CAB_FRONT, tint.darkened(0.3))
+	var cab := Floors.build_cab(world, o + ROOF_CAB_FRONT, tint.darkened(0.3), -1.0)
 	roof_cabs.append(cab)
-	label(world, "ELEVATOR DOWN", o + ROOF_CAB_FRONT + Vector3(-2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
+	label(world, "ELEVATOR DOWN", o + ROOF_CAB_FRONT + Vector3(2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
 	_zip_post(world, zip_post(site, 0), 0, site)
 	var stars := "*".repeat(int(d.level) - 1)
 	match site:

@@ -140,6 +140,8 @@ func _ready() -> void:
 func reset_for_day() -> void:
 	zipping = false
 	global_position = game.roof_spawn(peer_id)
+	rotation.y = PI / 2.0
+	head.rotation.x = 0.0
 	velocity = Vector3.ZERO
 	charges = max_charges()
 	prod_cd = 0.0
@@ -161,6 +163,8 @@ func get_hold_point() -> Vector3:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority() or not game.in_game:
 		return
+	if game.cutscene and not event.is_action_pressed("menu"):
+		return   # the opening walk is playing: the camera is not yours yet
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		rotate_y(-mm.relative.x * MOUSE_SENS)
@@ -194,7 +198,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	var can_move := game.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.is_dead(peer_id)
+	var can_move := game.in_game and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not game.is_dead(peer_id) and not game.cutscene
 	var input := Vector2.ZERO
 	if can_move:
 		input = Input.get_vector("left", "right", "fwd", "back")

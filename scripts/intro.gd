@@ -8,7 +8,7 @@ extends Node3D
 ## Pure visuals: nothing here is networked or affects gameplay.
 
 const FALL_START := 0.3   # seconds after loading before it appears
-const IMPACT := 4.0       # when it hits
+const IMPACT := Restaurant.IMPACT   # when it hits (the diners react to the same moment)
 const MOTHER_RISE := 1.5  # seconds after impact the giant starts rising
 const SWARM_START := 3.0  # seconds after impact the pack starts pouring out
 const SWARM_SIZE := 28

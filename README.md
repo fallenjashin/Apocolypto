@@ -177,3 +177,13 @@ Everything is still built in code: no image files. `scripts/textures.gd` (`Textu
 - The asteroid and crater boulder are lumpy noise-displaced meshes (`Textures.rock_mesh`) with glowing cracks.
 - Players and specimens are intentionally untextured, and glowing things stay plain so they stay bright.
 - These are procedural, so "realistic-ish", not photographic. Real photo textures would need image assets added to the project.
+
+## Dinner and restaurant (build 16)
+The home roof is now a rooftop restaurant, and a new run begins at dinner instead of with the asteroid.
+- Flow: you step out of the elevator (a short walk, Space skips) and see your wife wave. You get control, but the day has NOT started (`Phase.DINNER`). Walk to her table and press E to begin the evening: the asteroid hits, the diners run to the elevator and vanish (placeholder until we decide what they do), military helicopters bring the specimen cage and float a radio down on a parachute to a random other table. Then the normal day-one briefing runs.
+- `scripts/restaurant.gd` (`Restaurant`): tables with white cloths, plates, glasses, planters, trees, string lights, the cage, the radio and the helicopters. Every animation is a function of `evening_t`, so only the start time and the radio table are sent over the network.
+- `scripts/opening.gd` (`Opening`): the walk out of the elevator, host only. Joiners spawn just outside the elevator.
+- The elevator is against the east wall with its door facing the middle of the roof (`Level.ROOF_CAB_FRONT`).
+- The store (B) only opens next to the landed radio.
+- Everything is made of simple shapes, so people are recognizable but not photoreal.
+- `--shot-dinner` renders screenshots of the whole sequence.

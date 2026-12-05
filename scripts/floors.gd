@@ -235,7 +235,10 @@ static func cell_name(c: Vector2i) -> String:
 
 ## Builds an elevator cab. `front` is the middle of its door; the cab extends west from it.
 ## Returns the door node, the zone that counts as "inside", and where the panel is.
-static func build_cab(root: Node3D, front: Vector3, color: Color) -> Dictionary:
+## `face` is the way the door looks: +1 east (the cab sits west of the door, as on the floors),
+## -1 west (the cab sits east of the door, against the roof's east wall).
+static func build_cab(root: Node3D, front: Vector3, color: Color, face := 1.0) -> Dictionary:
+	var b := -face   # the cab body extends this way from the door
 	var h := WALL_H - 0.6
 	var cy := front.y + h / 2
 	var steel := color.darkened(0.2)
@@ -245,15 +248,15 @@ static func build_cab(root: Node3D, front: Vector3, color: Color) -> Dictionary:
 	Level.box(root, Vector3(front.x, front.y + 2.9, front.z), Vector3(WALL_T, h - 2.6, 2.4), color)
 	# Side walls, back wall, ceiling.
 	for sgn in [-1.0, 1.0]:
-		Level.box(root, Vector3(front.x - 2.0, cy, front.z + sgn * 2.1), Vector3(4.4, h, 0.2), steel)
-	Level.box(root, Vector3(front.x - 4.1, cy, front.z), Vector3(0.2, h, 4.4), steel)
-	Level.box(root, Vector3(front.x - 2.0, front.y + h + 0.1, front.z), Vector3(4.4, 0.2, 4.4), steel)
+		Level.box(root, Vector3(front.x + b * 2.0, cy, front.z + sgn * 2.1), Vector3(4.4, h, 0.2), steel)
+	Level.box(root, Vector3(front.x + b * 4.1, cy, front.z), Vector3(0.2, h, 4.4), steel)
+	Level.box(root, Vector3(front.x + b * 2.0, front.y + h + 0.1, front.z), Vector3(4.4, 0.2, 4.4), steel)
 	# The panel: a glowing strip on the back wall.
-	var panel := Vector3(front.x - 3.9, front.y + 1.5, front.z)
+	var panel := Vector3(front.x + b * 3.9, front.y + 1.5, front.z)
 	Level.box(root, panel, Vector3(0.08, 0.9, 1.4), Color(0.3, 1.0, 0.5), false, Vector3.ZERO, 2.5)
-	Level.label(root, "ELEVATOR\nE to use", panel + Vector3(0.6, 0.9, 0), 40, Color(0.6, 1, 0.7))
+	Level.label(root, "ELEVATOR\nE to use", panel + Vector3(-b * 0.6, 0.9, 0), 40, Color(0.6, 1, 0.7))
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(front.x - 2.0, front.y + h - 0.3, front.z)
+	lamp.position = Vector3(front.x + b * 2.0, front.y + h - 0.3, front.z)
 	lamp.light_color = Color(1.0, 0.95, 0.8)
 	lamp.light_energy = 1.0
 	lamp.omni_range = 7
@@ -275,7 +278,7 @@ static func build_cab(root: Node3D, front: Vector3, color: Color) -> Dictionary:
 	door.position = Vector3(front.x, front.y + 1.3, front.z)
 	root.add_child(door)
 	set_door(door, false)
-	return {"door": door, "zone_c": Vector3(front.x - 2.0, front.y + 1.0, front.z),
+	return {"door": door, "zone_c": Vector3(front.x + b * 2.0, front.y + 1.0, front.z),
 		"zone_h": Vector3(2.0, 1.6, 2.0), "panel": panel}
 
 

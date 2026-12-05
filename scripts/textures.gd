@@ -275,6 +275,65 @@ static func rock() -> Array:
 	return _tex.rock
 
 
+## White tablecloth: a fine woven grid with faint folds.
+static func cloth() -> Array:
+	if _tex.has("cloth"):
+		return _tex.cloth
+	var fold := _noise(31, 0.02, 2)
+	var rgb := _blank_rgb()
+	var h := _blank_l8()
+	for y in SIZE:
+		for x in SIZE:
+			var weave := 0.5 + 0.5 * sin(float(x) * TAU / 4.0) * sin(float(y) * TAU / 4.0)
+			var v := 0.9 + 0.05 * _f(fold[y * SIZE + x]) - 0.05 * weave
+			_put(rgb, y * SIZE + x, Color(v, v, v * 0.98))
+			h[y * SIZE + x] = int((0.5 + 0.4 * weave) * 255.0)
+	_tex.cloth = [_rgb(rgb), _normal_from(h, 1.2)]
+	return _tex.cloth
+
+
+## Wooden deck: 2 m tile of eight planks with grain, dark gaps and a different shade each.
+static func wood() -> Array:
+	if _tex.has("wood"):
+		return _tex.wood
+	var low := _noise(32, 0.03, 3)
+	var fine := _noise(33, 0.25, 2)
+	var rgb := _blank_rgb()
+	var h := _blank_l8()
+	var plank := SIZE / 8
+	for y in SIZE:
+		var pi := y / plank
+		var shade := 0.82 + 0.18 * fposmod(sin(float(pi) * 12.9898) * 43758.5453, 1.0)
+		var edge := minf(float(y % plank), float(plank - 1 - y % plank))
+		var gap := 1.0 if edge < 1.5 else 0.0
+		for x in SIZE:
+			var i := y * SIZE + x
+			var ring := 0.5 + 0.5 * sin(float(y) * 0.7 + _f(low[i]) * 14.0 + float(pi) * 3.0)
+			var v := (0.66 + 0.1 * ring + 0.08 * _f(fine[i])) * shade
+			v *= 1.0 - 0.75 * gap
+			_put(rgb, i, Color(v * 1.0, v * 0.74, v * 0.5))
+			h[i] = int(clampf(0.6 + 0.08 * ring - 0.5 * gap, 0.0, 1.0) * 255.0)
+	_tex.wood = [_rgb(rgb), _normal_from(h, 1.0)]
+	return _tex.wood
+
+
+## Leaves and grass: a mottled green.
+static func leaf() -> Array:
+	if _tex.has("leaf"):
+		return _tex.leaf
+	var a := _noise(34, 0.04, 3)
+	var b := _noise(35, 0.3, 2)
+	var rgb := _blank_rgb()
+	var h := _blank_l8()
+	for i in SIZE * SIZE:
+		var m := 0.45 + 0.4 * _f(a[i])
+		var sp := _f(b[i])
+		_put(rgb, i, Color(0.55 * m + 0.1 * sp, 0.85 * m + 0.1 * sp, 0.4 * m))
+		h[i] = int(clampf(0.3 + 0.7 * sp, 0.0, 1.0) * 255.0)
+	_tex.leaf = [_rgb(rgb), _normal_from(h, 2.0)]
+	return _tex.leaf
+
+
 # --- materials ---------------------------------------------------------------
 
 static func _std(tex: Array, normal: bool, metres: float, tint: Color, rough: float, metal := 0.0, world := true) -> StandardMaterial3D:
@@ -295,7 +354,7 @@ static func _std(tex: Array, normal: bool, metres: float, tint: Color, rough: fl
 
 
 ## The surface for a box of a given kind. Kinds: "" (plain concrete grain), asphalt,
-## sidewalk, roof, metal, tile, paint (cars), glass, tire, rock, facade (optionally
+## sidewalk, roof, metal, tile, paint (cars), cloth, wood, leaf, glass, tire, rock, facade (optionally
 ## "facade:<number>" so each building gets its own pattern of lit windows).
 static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 	if emit > 0.0:
@@ -322,6 +381,14 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 			sm.clearcoat = 0.7
 			sm.clearcoat_roughness = 0.15
 			m = sm
+		"cloth":
+			var cm := _std(cloth(), true, 0.5, c, 0.95)
+			cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m = cm
+		"wood":
+			m = _std(wood(), true, 2.0, c, 0.65)
+		"leaf":
+			m = _std(leaf(), true, 1.2, c, 0.85)
 		"glass":
 			var gm := StandardMaterial3D.new()
 			gm.albedo_color = Color(0.05, 0.07, 0.1)
@@ -431,12 +498,12 @@ static func _facade_material(tint: Color, seed_: int) -> ShaderMaterial:
 # --- meshes ------------------------------------------------------------------
 
 ## A lumpy rock instead of a smooth ball (the asteroid, the crater's boulder).
-static func rock_mesh(radius: float, seed_: int, lumpiness := 0.22) -> ArrayMesh:
+static func rock_mesh(radius: float, seed_: int, lumpiness := 0.22, segments := 48, rings := 24) -> ArrayMesh:
 	var sphere := SphereMesh.new()
 	sphere.radius = radius
 	sphere.height = radius * 2.0
-	sphere.radial_segments = 48
-	sphere.rings = 24
+	sphere.radial_segments = segments
+	sphere.rings = rings
 	var arrays := sphere.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var big := FastNoiseLite.new()

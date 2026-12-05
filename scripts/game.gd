@@ -23,9 +23,11 @@ const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long t
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
 const BRIEFING_SECONDS := 6.0
-const FIRST_BRIEFING_SECONDS := 16.0   # day 1 waits for the opening cinematic
+const FIRST_BRIEFING_SECONDS := 24.0   # day 1 waits for the asteroid, the panic and the helicopter drops
 const SUMMARY_SECONDS := 12.0
-enum Phase { BRIEFING, PLAYING, SUMMARY, WON, LOST }
+## DINNER comes before everything else: the quiet evening on the roof. The day clock is not running
+## and nothing can happen until somebody sits down with the wife (see request_begin_evening).
+enum Phase { BRIEFING, PLAYING, SUMMARY, WON, LOST, DINNER }
 
 var players_root: Node3D
 var specimens_root: Node3D
@@ -62,6 +64,8 @@ var stalker_t := 0.0          # host only
 var lost_reason := ""         # why the run ended (shown on the loss screen)
 var day_note := ""            # extra line for the day summary (deaths and the bank cut)
 var test_mode := ""
+var cutscene := false         # the opening walk is playing: this player can't move or look
+var radio_table := -1         # which dinner table the military radio (the store) lands on
 var test_failures := 0
 
 
@@ -90,7 +94,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner"]:
 		if a in args:
 			test_mode = a
 	match test_mode:
@@ -99,6 +103,7 @@ func _ready() -> void:
 		"--selftest": _selftest()
 		"--shot": _shot()
 		"--shot-hud": _shot_hud()
+		"--shot-dinner": _shot_dinner()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -142,8 +147,13 @@ func host() -> void:
 		return
 	multiplayer.multiplayer_peer = peer
 	_start_game()
-	player_spawner.spawn([1])
-	new_run(FIRST_BRIEFING_SECONDS)
+	if test_mode == "" or test_mode == "--shot-dinner":
+		start_dinner()   # roof_spawn needs the DINNER phase: you start inside the elevator
+		player_spawner.spawn([1])
+		play_opening()
+	else:
+		player_spawner.spawn([1])
+		new_run(FIRST_BRIEFING_SECONDS)
 
 
 func join(ip: String) -> void:
@@ -160,8 +170,15 @@ func _start_game() -> void:
 	in_game = true
 	hud.show_game()
 	capture_mouse()
-	if test_mode == "" or test_mode == "--shot":
+	if test_mode == "--shot":
 		play_intro()
+
+
+func play_opening() -> Opening:
+	var o := Opening.new()
+	o.setup(self)
+	add_child(o)
+	return o
 
 
 func play_intro() -> Intro:
@@ -206,11 +223,17 @@ func _spawn_player_node(data: Variant) -> Node:
 	var p := Player.new()
 	p.setup(id, self)
 	p.position = roof_spawn(id)
+	p.rotation.y = PI / 2.0   # facing west: out of the elevator, toward the middle of the roof
 	return p
 
 
+## Where you appear on the home roof. At dinner you start inside the elevator (the opening walks you
+## out); on later days you appear just outside its door.
 func roof_spawn(id: int) -> Vector3:
-	return Vector3(16.5 - (id % 4) * 1.3, 0.2, -16.6)   # at the NE railing, facing the crater
+	var z := (float(id % 4) - 1.5) * 0.9
+	if phase == Phase.DINNER:
+		return Vector3(Level.ROOF_CAB_FRONT.x + 2.2, 0.2, z)
+	return Vector3(Level.ROOF_CAB_FRONT.x - 2.2, 0.2, z * 1.5)
 
 
 func _spawn_specimen_node(data: Variant) -> Node:
@@ -433,6 +456,14 @@ func toggle_elevator() -> void:
 	var p := local_player()
 	if p == null or is_dead(p.peer_id):
 		return
+	if phase == Phase.DINNER:
+		if cutscene:
+			return
+		if Level.restaurant.near_wife(p.global_position):
+			request_begin_evening.rpc_id(1)
+		else:
+			hud.toast("Your wife is waiting at her table. Walk over to her and press E.")
+		return
 	if cab_of(p.global_position) < 0 and Level.zip_dest(p.global_position) >= 0 and not p.zipping:
 		request_zip.rpc_id(1)
 		return
@@ -525,7 +556,7 @@ func close_menu() -> void:
 func request_restart_day() -> void:
 	if not multiplayer.is_server() or _sender() != 1:
 		return
-	if phase == Phase.SUMMARY or phase == Phase.WON or day_start.is_empty():
+	if phase == Phase.SUMMARY or phase == Phase.WON or phase == Phase.DINNER or day_start.is_empty():
 		return
 	credits = int(day_start.credits)
 	delivered = int(day_start.delivered)
@@ -668,11 +699,15 @@ func new_run(briefing := BRIEFING_SECONDS) -> void:
 
 
 ## Server only. Resets the building for a new day: fresh specimens, crew back on the roof.
-func _begin_day(briefing: float) -> void:
+func _begin_day(briefing: float, dinner := false) -> void:
 	day_start = {"credits": credits, "delivered": delivered, "upgrades": upgrades.duplicate()}
 	zipping.clear()
-	phase = Phase.BRIEFING
+	phase = Phase.DINNER if dinner else Phase.BRIEFING
 	phase_t = briefing
+	if dinner:
+		radio_table = -1
+	elif radio_table < 0:
+		radio_table = 1   # the dinner was skipped (tests, screenshots): the radio is simply on table 1
 	time_left = DAY_SECONDS
 	earned_today = 0
 	daylight_bought = 0
@@ -691,7 +726,48 @@ func _begin_day(briefing: float) -> void:
 		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
 	reset_players.rpc()
+	_broadcast("" if dinner else "Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+
+
+## Server only: a new run begins with dinner on the roof, before the asteroid.
+func start_dinner() -> void:
+	day = 1
+	credits = 0
+	delivered = 0
+	upgrades = {}
+	_begin_day(0.0, true)
+
+
+## Somebody sat down with the wife. Starts the evening for everyone: the asteroid falls, the
+## diners flee, the helicopters bring the cage and the radio, and the day-1 countdown begins.
+@rpc("any_peer", "call_local", "reliable")
+func request_begin_evening() -> void:
+	if not multiplayer.is_server() or phase != Phase.DINNER:
+		return
+	var p := get_player(_sender())
+	if p == null or not Level.restaurant.near_wife(p.global_position, 5.5):
+		return
+	radio_table = 1 + randi() % (Restaurant.TABLES.size() - 1)
+	begin_evening.rpc(radio_table)
+	phase = Phase.BRIEFING
+	phase_t = FIRST_BRIEFING_SECONDS
 	_broadcast("Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+
+
+@rpc("authority", "call_local", "reliable")
+func begin_evening(table: int) -> void:
+	radio_table = table
+	Level.restaurant.start_evening(table)
+	play_intro()
+
+
+## Before the asteroid the city is a bright, quiet morning with nothing burning.
+func _dinner_world() -> void:
+	Level.set_calm(1.0)
+	for n in get_tree().get_nodes_in_group("fires"):
+		n.visible = false
+	for n in get_tree().get_nodes_in_group("crater"):
+		n.visible = false
 
 
 ## Runs on every peer: each one moves its own player back to camp.
@@ -707,7 +783,7 @@ func _state_dict() -> Dictionary:
 		"earned": earned_today, "bank": credits, "delivered": delivered,
 		"upgrades": upgrades, "daylight": daylight_bought,
 		"floor": active_floor, "fseed": floor_seed, "doors": doors,
-		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note}
+		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note, "radio": radio_table}
 
 
 @rpc("authority", "call_local", "reliable")
@@ -728,6 +804,13 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	dead = st.dead.duplicate()
 	lost_reason = st.lost
 	day_note = st.note
+	radio_table = st.radio
+	if phase == Phase.DINNER:
+		if Level.restaurant.evening_t >= 0.0:
+			Level.restaurant.reset()
+		_dinner_world()
+	elif radio_table >= 0:
+		Level.restaurant.ensure_after(radio_table)   # no-op while the evening is playing live
 	_apply_doors()
 	hud.run_changed(msg)
 
@@ -1049,6 +1132,10 @@ func toggle_shop() -> void:
 		return
 	if phase == Phase.WON or phase == Phase.LOST:
 		return
+	if not Level.restaurant.radio_near(p.global_position):
+		hud.toast("The store is the military radio on one of the dinner tables. Stand next to it and press B." if Level.restaurant.radio_ready() \
+			else "The military radio hasn't arrived yet.")
+		return
 	if hud.elevator_open:
 		close_elevator()
 	if hud.menu_open:
@@ -1345,6 +1432,8 @@ func _selftest() -> void:
 	_check(counts == Floors.counts(0), "the floor is stocked with its mix %s" % str(counts))
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
+	for sp in specimens():
+		ray.exclude.append(sp.get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the maze")
 	_check(travel_problem(p, 1) != "" and travel_problem(p, -1) == "", "from a floor the elevator only goes up")
@@ -1412,7 +1501,7 @@ func _selftest() -> void:
 	await _wait(3.0)
 	_check(1 in s.held_by and 999 in s.held_by, "awake, two players can hold it")
 	print("Roof:")
-	var q := PhysicsRayQueryParameters3D.create(Vector3(Level.ROOF_HALF - 1.0, 5, 0), Vector3(Level.ROOF_HALF - 1.0, -5, 0))
+	var q := PhysicsRayQueryParameters3D.create(Vector3(Level.ROOF_HALF - 1.0, 5, 9.5), Vector3(Level.ROOF_HALF - 1.0, -5, 9.5))
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	_check(not hit.is_empty() and absf(hit.position.y) < 0.1,
 		"the roof deck extends to %.0f m (was %.0f): you can stand at its new edge" % [Level.ROOF_HALF * 2, Level.HALF * 2])
@@ -1526,8 +1615,8 @@ func _selftest() -> void:
 	gl.queue_free()
 	await get_tree().physics_frame
 	print("Glimmer chase, explosion, and homing:")
-	p.global_position = Vector3(13.0, 0.2, 0.0)
-	var runner := specimen_spawner.spawn(["K6", "glimmer", Vector3(16.5, 0.5, 0.0)]) as Specimen
+	p.global_position = Vector3(14.0, 0.2, 9.5)
+	var runner := specimen_spawner.spawn(["K6", "glimmer", Vector3(16.5, 0.5, 9.5)]) as Specimen
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var heading := runner.open_heading(Vector3.RIGHT)
@@ -2075,6 +2164,100 @@ func _selftest() -> void:
 	_check(intro.swarm.all(func(c): return not c.node.visible) or intro.is_queued_for_deletion(),
 		"every alien has gone inside by the end")
 	_check(intro.is_queued_for_deletion() and p.cam.h_offset == 0.0, "intro cleans up and stops the screen shake")
+	print("Restaurant, dinner and the opening:")
+	var dn_rest := Level.restaurant
+	var dn_cab: Dictionary = Level.roof_cab
+	_check(dn_cab.door.position.x < dn_cab.zone_c.x and Level.ROOF_CAB_FRONT.x + 4.2 <= Level.ROOF_HALF,
+		"the elevator stands against the east wall and its door faces the middle of the roof")
+	_check(Level.roof_cabs.all(func(c): return c.door.position.x < c.zone_c.x), "every roof's elevator door faces west, into the roof")
+	_check(dn_rest != null and dn_rest.diners.size() == Restaurant.PEOPLE.size() and Restaurant.TABLES.size() >= 8, "the roof is a restaurant with tables and a crowd (%d people)" % dn_rest.diners.size())
+	_check(dn_rest.diners_visible() == 0 and dn_rest.cage_landed() and dn_rest.cage_body.collision_layer == 1 and dn_rest.radio_ready(),
+		"a game that skips the dinner starts after it: diners gone, cage down, radio on its table")
+	dn_rest.reset()
+	_check(dn_rest.diners_visible() == Restaurant.PEOPLE.size() and not dn_rest.cage.visible and not dn_rest.radio.visible and dn_rest.cage_body.collision_layer == 0,
+		"at dinner everyone is seated and there is no cage and no radio yet")
+	_check(absf(angle_difference(dn_rest.diners[0].seat_yaw, -PI / 2.0)) < 0.01, "your wife sits facing the elevator door")
+	start_dinner()
+	await get_tree().physics_frame
+	_check(phase == Phase.DINNER and credits == 0 and day == 1, "a new run starts at dinner")
+	_check(roof_spawn(1).x > Level.ROOF_CAB_FRONT.x and roof_spawn(1).x < Level.ROOF_HALF, "at dinner you appear inside the elevator")
+	_check(travel_problem(p, -1) != "", "the elevator doesn't run during dinner")
+	p.global_position = Level.restaurant.seat_pos(0, 0)
+	_check(not dn_rest.near_wife(Vector3(-10, 0, 10)) and dn_rest.near_wife(p.global_position), "you can only talk to your wife from her table")
+	p.global_position = Vector3(-14, 0.2, 14)
+	request_begin_evening.rpc_id(1)
+	await get_tree().physics_frame
+	_check(phase == Phase.DINNER and dn_rest.evening_t < 0.0, "pressing E away from her table does nothing")
+	var dn_open := play_opening()
+	await get_tree().physics_frame
+	_check(cutscene, "the opening takes the controls away")
+	p.global_position = roof_spawn(1)
+	dn_open.start_pos = p.global_position
+	dn_open.started = true
+	dn_open.advance(Opening.HOLD + 1.0)
+	_check(p.global_position.x < roof_spawn(1).x - 0.5 and p.global_position.x > Opening.EXIT_X, "you start walking out of the elevator")
+	dn_open.advance(Opening.WALK + Opening.TURN + Opening.LOOK)
+	_check(not cutscene and dn_rest.wave_t0 >= 0.0 and absf(p.global_position.x - Opening.EXIT_X) < 0.01, "after the walk your wife waves and you get the controls back")
+	_check(phase == Phase.DINNER and dn_rest.evening_t < 0.0, "the game has not started yet")
+	p.global_position = Vector3(-10, 0.2, 8)
+	toggle_shop()
+	_check(not hud.shop_open, "the store can't be opened before the radio arrives")
+	p.global_position = dn_rest.seat_pos(0, 0)
+	request_begin_evening.rpc_id(1)
+	await get_tree().physics_frame
+	var dn_intro := get_node_or_null("Intro")
+	_check(phase == Phase.BRIEFING and phase_t > BRIEFING_SECONDS and dn_rest.evening_t >= 0.0 and dn_intro != null,
+		"sitting down with her starts the evening: the asteroid and the day-one countdown")
+	_check(radio_table >= 1 and radio_table < Restaurant.TABLES.size() and dn_rest.radio_table == radio_table, "the radio is headed for one of the other dinner tables (table %d)" % radio_table)
+	if dn_intro != null:
+		dn_intro.queue_free()
+	dn_rest.start_evening(radio_table)
+	dn_rest.advance(Restaurant.IMPACT - 0.1)
+	_check(dn_rest.diners_visible() == Restaurant.PEOPLE.size() and dn_rest.diners[0].position.is_equal_approx(dn_rest.diners[0].seat) and not dn_rest.cage.visible,
+		"until the asteroid hits everyone stays in their seats")
+	dn_rest.advance(1.5)
+	_check(dn_rest.diners[0].hips.position.y > 0.55, "after the hit your wife gets up")
+	dn_rest.advance(1.8)
+	var dn_moving := dn_rest.diners.filter(func(d): return d.visible and not d.position.is_equal_approx(d.seat))
+	_check(dn_moving.size() >= 5, "the diners run for the elevator (%d on the move)" % dn_moving.size())
+	var dn_closer := true
+	for d in dn_moving:
+		dn_closer = dn_closer and d.position.x > d.seat.x - 2.0
+	_check(dn_closer, "they run toward the elevator, not away from it")
+	dn_rest.advance(6.5)   # 12.8 s in
+	_check(dn_rest.diners_visible() == 0, "once they reach the elevator the diners disappear from the game")
+	_check(dn_rest.heli_a.visible and dn_rest.cage.visible and dn_rest.cage.position.y > 2.0 and not dn_rest.cage_landed(), "a helicopter carries the cage in and it is still in the air")
+	_check(dn_rest.heli_b.visible and dn_rest.radio.visible and not dn_rest.radio_ready(), "another helicopter brings the radio")
+	dn_rest.advance(3.2)   # 16 s: parachute open
+	_check(dn_rest.chute.visible and dn_rest.radio.position.y > dn_rest.radio_pos().y + 1.0 and dn_rest.radio.position.y < 24.0, "the radio floats down on a parachute")
+	dn_rest.advance(3.0)   # 19 s: cage down
+	_check(dn_rest.cage_landed() and dn_rest.cage.position.y < 0.05 and dn_rest.cage_pad.visible and dn_rest.cage_body.collision_layer == 1,
+		"the cage is set down on the pen and its walls turn solid")
+	_check(Level.in_pen(Vector3(9.5, 0.5, 9.5)), "the pen the cage sits on is where specimens get delivered")
+	dn_rest.advance(4.0)   # 23 s
+	_check(dn_rest.radio_ready() and dn_rest.radio.position.is_equal_approx(dn_rest.radio_pos()), "the radio lands on its dinner table")
+	_check(dn_rest.radio_pos().distance_to(Restaurant.table_pos(radio_table)) < 1.0 and radio_table != 0, "and it is not your wife's table")
+	p.global_position = dn_rest.radio_pos() + Vector3(5.0, 0.0, 0.0)
+	toggle_shop()
+	_check(not hud.shop_open, "the store won't open when you're away from the radio")
+	p.global_position = dn_rest.radio_pos() + Vector3(1.0, 0.0, 1.0)
+	toggle_shop()
+	_check(hud.shop_open, "standing at the radio, B opens the store")
+	close_shop()
+	dn_rest.advance(10.0)
+	_check(not dn_rest.heli_a.visible and not dn_rest.heli_b.visible, "the helicopters fly off")
+	dn_rest.reset()
+	dn_rest.ensure_after(3)
+	_check(dn_rest.radio_table == 3 and dn_rest.diners_visible() == 0 and dn_rest.radio_ready(), "somebody joining late sees the finished scene")
+	# put the world back the way the other tests left it
+	Level.set_calm(0.0)
+	for n in get_tree().get_nodes_in_group("fires"):
+		n.visible = true
+	for n in get_tree().get_nodes_in_group("crater"):
+		n.visible = true
+	cutscene = false
+	new_run(BRIEFING_SECONDS)
+	await get_tree().physics_frame
 	print("SELFTEST: %s" % ("PASS" if test_failures == 0 else "%d FAILED" % test_failures))
 	get_tree().quit(0 if test_failures == 0 else 1)
 
@@ -2120,6 +2303,60 @@ func _shot_hud() -> void:
 	hud.open_elevator()
 	await _wait(0.5)
 	get_viewport().get_texture().get_image().save_png("%s/elevator.png" % dir)
+	get_tree().quit(0)
+
+
+## Screenshots of the opening walk, the restaurant and the evening timeline (after the asteroid).
+func _shot_dinner() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	var p := local_player()
+	var snap := func(n: String) -> void:
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
+	var waits := [0.4, 2.2, 2.5, 1.6, 2.2, 1.0]
+	for k in waits.size():
+		await _wait(waits[k])
+		snap.call("open%d" % k)
+	var look := func(pos: Vector3, target: Vector3) -> void:
+		p.global_position = pos
+		var d := target - (pos + Vector3(0, 1.6, 0))
+		p.rotation.y = atan2(-d.x, -d.z)
+		p.head.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+	var views := [
+		["room_a", Vector3(10.5, 0.05, 6.0), Vector3(-4, 1.0, -6)],
+		["room_b", Vector3(7.0, 0.05, -5.0), Vector3(2.75, 1.2, -6.0)],
+		["room_c", Vector3(-14, 0.05, 13), Vector3(-2, 1.0, -6)],
+		["room_d", Vector3(-8, 0.05, -2), Vector3(-12, 1.0, -12)],
+		["room_e", Vector3(-1.0, 0.05, -2.5), Vector3(4, 0.9, -6)],
+		["room_f", Vector3(2, 0.05, 6), Vector3(17, 2.0, 0)],
+	]
+	for v in views:
+		look.call(v[1], v[2])
+		await _wait(0.5)
+		snap.call(v[0])
+	Level.restaurant.start_evening(3)
+	var steps := [
+		["eve_a", 3.9, Vector3(-1.0, 0.05, -2.5), Vector3(4, 1.0, -6)],
+		["eve_b", 6.3, Vector3(-1.0, 0.05, -2.5), Vector3(4, 1.0, -6)],
+		["eve_c", 8.2, Vector3(2, 0.05, 4), Vector3(14, 1.0, 0)],
+		["eve_d", 10.5, Vector3(-2, 0.05, -2), Vector3(9.5, 16, 9.5)],
+		["eve_e", 15.0, Vector3(-2, 0.05, -2), Vector3(9.5, 9, 9.5)],
+		["eve_f", 17.5, Vector3(-2, 0.05, 1), Vector3(-4, 6, 1.5)],
+		["eve_g", 19.5, Vector3(0, 0.05, -4), Vector3(9.5, 2, 9.5)],
+		["eve_h", 30.0, Vector3(-9, 0.05, 6), Vector3(-4, 0.9, 1.5)],
+		["eve_i", 30.0, Vector3(0, 0.05, 0), Vector3(9.5, 1.8, 9.5)],
+	]
+	for st in steps:
+		look.call(st[2], st[3])
+		Level.restaurant.evening_t = st[1]
+		Level.restaurant._update()
+		await _wait(0.3)
+		Level.restaurant.evening_t = st[1]
+		Level.restaurant._update()
+		await get_tree().process_frame
+		snap.call(st[0])
 	get_tree().quit(0)
 
 

@@ -95,7 +95,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB (on the roof): military store\nE at the elevator panel or a zipline post\nEsc: menu (restart day, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military radio: store\nE at the elevator panel or a zipline post\nEsc: menu (restart day, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -217,7 +217,7 @@ func open_menu() -> void:
 	var host: bool = game.multiplayer.is_server()
 	menu_note.text = "Day %d of %d  ·  bank $%d.\nRestarting the day puts the bank and upgrades back to how they were at dawn." % [game.day, Game.DAYS, game.credits] \
 		if host else "Only the host can restart the day or the run."
-	menu_btns.day.disabled = not host or game.phase == Game.Phase.SUMMARY or game.phase == Game.Phase.WON
+	menu_btns.day.disabled = not host or game.phase == Game.Phase.SUMMARY or game.phase == Game.Phase.WON or game.phase == Game.Phase.DINNER
 	menu_btns.run.disabled = not host
 
 
@@ -381,7 +381,7 @@ func _build_menu() -> Control:
 	title.add_theme_font_size_override("font_size", 48)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Prototype 1: capture & haul  ·  build 15"
+	sub.text = "Prototype 1: capture & haul  ·  build 16"
 	v.add_child(sub)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -465,6 +465,8 @@ func run_changed(msg: String) -> void:
 
 func _top_text() -> String:
 	var g := game
+	if g.phase == Game.Phase.DINNER:
+		return "DINNER ON THE ROOF\nThe day hasn't started yet."
 	var clock := ""
 	match g.phase:
 		Game.Phase.BRIEFING: clock = "starts in %d" % ceili(g.phase_t)
@@ -524,7 +526,10 @@ func _process(delta: float) -> void:
 	var bar := "#".repeat(p.charges) + "-".repeat(maxi(0, p.max_charges() - p.charges))
 	var where := Level.floor_of(p.global_position.y)
 	var recharge := "  (recharging)" if where == 0 and p.charges < p.max_charges() else ""
-	var store_hint := "\nPress B to open the store" if where == 0 and not shop_open and Level.site_of(p.global_position) == 0 else ""
+	var store_hint := "\nPress B to open the store" if where == 0 and not shop_open and Level.restaurant.radio_near(p.global_position) else ""
+	if game.phase == Game.Phase.DINNER and not game.cutscene:
+		store_hint = "\nPress E to sit down with your wife and begin the evening" if Level.restaurant.near_wife(p.global_position) \
+			else "\nYour wife is waiting at the table with the white tablecloth"
 	if game.cab_of(p.global_position) >= 0 and not elevator_open:
 		store_hint += "\nPress E to use the elevator"
 	var zdest := Level.zip_dest(p.global_position)
