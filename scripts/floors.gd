@@ -241,27 +241,61 @@ static func build_cab(root: Node3D, front: Vector3, color: Color, face := 1.0) -
 	var b := -face   # the cab body extends this way from the door
 	var h := WALL_H - 0.6
 	var cy := front.y + h / 2
-	var steel := color.darkened(0.2)
-	# Front wall on both sides of the door, and above it.
+	var steel_c := Color(0.82, 0.84, 0.86)
+	var dark := Color(0.08, 0.08, 0.1)
+	# P(u, y, z): a point u metres in from the door plane, y above the roof, z along the door.
+	var P := func(u: float, y: float, z: float) -> Vector3:
+		return Vector3(front.x + b * u, front.y + y, front.z + z)
+	# --- The shell (solid): front wall either side of the door and above it, sides, back, ceiling.
 	for sgn in [-1.0, 1.0]:
-		Level.box(root, Vector3(front.x, cy, front.z + sgn * 2.1), Vector3(WALL_T, h, 1.8), color)
-	Level.box(root, Vector3(front.x, front.y + 2.9, front.z), Vector3(WALL_T, h - 2.6, 2.4), color)
-	# Side walls, back wall, ceiling.
+		Level.box(root, Vector3(front.x, cy, front.z + sgn * 2.1), Vector3(WALL_T, h, 1.8), color.darkened(0.15), true)
+	Level.box(root, Vector3(front.x, front.y + 2.9, front.z), Vector3(WALL_T, h - 2.6, 2.4), color.darkened(0.15), true)
 	for sgn in [-1.0, 1.0]:
-		Level.box(root, Vector3(front.x + b * 2.0, cy, front.z + sgn * 2.1), Vector3(4.4, h, 0.2), steel)
-	Level.box(root, Vector3(front.x + b * 4.1, cy, front.z), Vector3(0.2, h, 4.4), steel)
-	Level.box(root, Vector3(front.x + b * 2.0, front.y + h + 0.1, front.z), Vector3(4.4, 0.2, 4.4), steel)
-	# The panel: a glowing strip on the back wall.
+		Level.box(root, P.call(2.0, h / 2, sgn * 2.1), Vector3(4.4, h, 0.2), color.darkened(0.1), true)
+	Level.box(root, P.call(4.1, h / 2, 0.0), Vector3(0.2, h, 4.4), color.darkened(0.1), true)
+	Level.box(root, P.call(2.0, h + 0.1, 0.0), Vector3(4.4, 0.2, 4.4), color.darkened(0.3), true)
+	# --- Outside: a polished door frame, a sign over it, and the call buttons beside it.
+	for sgn in [-1.0, 1.0]:
+		Level.box(root, P.call(-0.13, 1.4, sgn * 1.27), Vector3(0.1, 2.8, 0.16), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, P.call(-0.13, 2.78, 0.0), Vector3(0.1, 0.16, 2.7), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, P.call(-0.14, 3.15, 0.0), Vector3(0.06, 0.34, 1.3), dark, false)
+	Level.box(root, P.call(-0.18, 3.15, 0.0), Vector3(0.03, 0.08, 0.9), Color(1.0, 0.75, 0.3), false, Vector3.ZERO, 1.6)
+	Level.box(root, P.call(-0.12, 1.15, 1.75), Vector3(0.05, 0.42, 0.2), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	for k in 2:
+		Level.box(root, P.call(-0.17, 1.26 - 0.2 * k, 1.75), Vector3(0.03, 0.09, 0.09), Color(1.0, 0.75, 0.3), false, Vector3.ZERO, 1.6)
+	# --- Inside: brushed steel panels, a mirror, handrails, a tiled floor, a ceiling light and the panel.
+	for sgn in [-1.0, 1.0]:
+		Level.box(root, P.call(2.15, 1.35, sgn * 1.97), Vector3(3.8, 2.6, 0.04), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, P.call(4.0, 1.35, 0.0), Vector3(0.04, 2.6, 3.9), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	var mirror := Level.box(root, P.call(3.96, 1.75, -0.4), Vector3(0.02, 1.2, 2.2), Color(0.78, 0.88, 0.95), false)
+	var mm := StandardMaterial3D.new()
+	mm.albedo_color = Color(0.8, 0.9, 0.97)
+	mm.metallic = 1.0
+	mm.roughness = 0.04
+	(mirror.get_child(0) as MeshInstance3D).material_override = mm
+	for sgn in [-1.0, 1.0]:
+		Level.box(root, P.call(2.15, 0.95, sgn * 1.9), Vector3(3.4, 0.06, 0.06), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, P.call(3.93, 0.95, 0.0), Vector3(0.06, 0.06, 3.6), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, P.call(2.1, 0.02, 0.0), Vector3(3.9, 0.03, 3.9), Color(0.14, 0.14, 0.16), false, Vector3.ZERO, 0.0, "tile")
+	Level.box(root, P.call(2.1, h - 0.02, 0.0), Vector3(2.2, 0.04, 2.2), Color(1.0, 0.96, 0.85), false, Vector3.ZERO, 1.6)
+	# The button panel on the back wall, to the right of the mirror. `panel` is where the label hangs.
 	var panel := Vector3(front.x + b * 3.9, front.y + 1.5, front.z)
-	Level.box(root, panel, Vector3(0.08, 0.9, 1.4), Color(0.3, 1.0, 0.5), false, Vector3.ZERO, 2.5)
+	Level.box(root, panel, Vector3(0.07, 1.3, 0.5), steel_c.darkened(0.25), false, Vector3.ZERO, 0.0, "steel")
+	Level.box(root, panel + Vector3(-b * 0.045, 0.52, 0), Vector3(0.03, 0.16, 0.36), Color(0.05, 0.02, 0.02), false)
+	Level.box(root, panel + Vector3(-b * 0.06, 0.52, 0), Vector3(0.02, 0.1, 0.24), Color(1.0, 0.3, 0.15), false, Vector3.ZERO, 2.0)
+	for r in 4:
+		for c in 2:
+			var lit := (r == 3 and c == 0)
+			Level.box(root, panel + Vector3(-b * 0.05, 0.25 - 0.17 * r, -0.1 + 0.2 * c), Vector3(0.04, 0.09, 0.09),
+				Color(0.4, 1.0, 0.55) if lit else Color(0.9, 0.9, 0.92), false, Vector3.ZERO, 1.8 if lit else 0.0)
 	Level.label(root, "ELEVATOR\nE to use", panel + Vector3(-b * 0.6, 0.9, 0), 40, Color(0.6, 1, 0.7))
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(front.x + b * 2.0, front.y + h - 0.3, front.z)
+	lamp.position = P.call(2.0, h - 0.3, 0.0)
 	lamp.light_color = Color(1.0, 0.95, 0.8)
 	lamp.light_energy = 1.0
 	lamp.omni_range = 7
 	root.add_child(lamp)
-	# The door: solid while closed, gone while open.
+	# --- The door: two brushed steel panels with a seam down the middle. Solid while closed, gone while open.
 	var door := StaticBody3D.new()
 	door.name = "Door"
 	var cs := CollisionShape3D.new()
@@ -269,16 +303,13 @@ static func build_cab(root: Node3D, front: Vector3, color: Color, face := 1.0) -
 	sh.size = Vector3(0.3, 2.6, 2.4)
 	cs.shape = sh
 	door.add_child(cs)
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.3, 2.6, 2.4)
-	bm.material = Level.mat(Color(0.75, 0.6, 0.2), 0.4)
-	mi.mesh = bm
-	door.add_child(mi)
+	for sgn in [-1.0, 1.0]:
+		Level.box(door, Vector3(0, 0, sgn * 0.6), Vector3(0.14, 2.56, 1.17), steel_c, false, Vector3.ZERO, 0.0, "steel")
+	Level.box(door, Vector3(-b * 0.0, 0, 0), Vector3(0.16, 2.56, 0.04), dark, false)
 	door.position = Vector3(front.x, front.y + 1.3, front.z)
 	root.add_child(door)
 	set_door(door, false)
-	return {"door": door, "zone_c": Vector3(front.x + b * 2.0, front.y + 1.0, front.z),
+	return {"door": door, "zone_c": P.call(2.0, 1.0, 0.0),
 		"zone_h": Vector3(2.0, 1.6, 2.0), "panel": panel}
 
 

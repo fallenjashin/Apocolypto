@@ -187,3 +187,14 @@ The home roof is now a rooftop restaurant, and a new run begins at dinner instea
 - The store (B) only opens next to the landed radio.
 - Everything is made of simple shapes, so people are recognizable but not photoreal.
 - `--shot-dinner` renders screenshots of the whole sequence.
+
+## Table menu, broadcast and TV (build 17)
+- **Menu:** Esc now offers Resume, Main menu and Quit. There is no restart-day, restart-run or R key any more. "Main menu" closes the connection and reloads the scene, so the next time you host the whole opening plays again.
+- **Skipping:** Esc or Space skips the opening walk (`Opening`).
+- **Sitting down:** E at your wife's table (host only) sits you in the chair (`Game.sit_down`, `Game.sitting`) and opens "Tonight's menu": Start the game, Change outfit / skin (placeholder, no function yet), Stand up. While you sit the camera is fixed and `Player` stays pinned to the seat.
+- **Your wife's head** follows the local player's eyes (`Restaurant.watch`, `wife_look_target`) but is limited to `WIFE_TURN_MAX` (about 69 degrees), so she never turns past her shoulders.
+- **Broadcast:** "Start the game" starts `Restaurant.broadcast_t`. Your phone on the table rings, then an emergency broadcast appears line by line (`Restaurant.broadcast_lines`, drawn by `Hud._refresh_broadcast`): the object is occupied by aliens, the city is evacuating, the military needs them captured, a bounty for each species (taken from `Specimen.SPECIES`). When it ends (about 41 s, or Space to skip) the host calls `_begin_impact`: the asteroid falls and you stand up once it has hit.
+- **The TV** replaced the radio (`tv_table`, `tv_near`, `tv_ready`). B or E next to it opens the Alien Bounty Network: the species list, and a "Military store" button. A species' details stay locked until the crew makes contact (stuns it, grabs it, or is hit by it): `Game.seen`, `Game._discover`.
+- **Elevators** are rebuilt as one real-looking cab in `Floors.build_cab` (brushed steel, frame, call buttons, handrails, mirror, button panel). All four roofs use it. The coloured pads under the zipline posts are gone.
+- **More furniture:** a bar with stools, a lounge (sofas, armchairs, rug, coffee table, lamps), benches, umbrellas, a dessert trolley, a wine stand and a chalkboard menu.
+- `--shot-dinner` now also renders the elevator, furniture, table menu, broadcast and TV.

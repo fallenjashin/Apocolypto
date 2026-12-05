@@ -39,7 +39,7 @@ const SITE_CLEAR := 46.0   # no random city buildings this close to a landmark
 static var _mats := {}
 static var roof_cabs: Array = []   # one elevator per site roof, same order as SITES
 static var roof_cab := {}   # the roof elevator: {door, zone_c, zone_h, panel}
-static var restaurant: Restaurant   # the home roof: diners, tables, cage and radio
+static var restaurant: Restaurant   # the home roof: diners, tables, cage and TV
 static var _env: Environment
 static var _sun: DirectionalLight3D
 static var _sky: ProceduralSkyMaterial
@@ -282,7 +282,7 @@ static func _roof(world: Node3D) -> void:
 	_railing(world, Vector3.ZERO)
 	restaurant = Restaurant.new()
 	world.add_child(restaurant)
-	restaurant.build()   # tables, plants, lights, people, and the cage and radio the helicopters bring
+	restaurant.build()   # tables, plants, lights, people, and the cage and TV the helicopters bring
 	roof_cab = Floors.build_cab(world, ROOF_CAB_FRONT, Color(0.45, 0.45, 0.5), -1.0)
 	roof_cabs.append(roof_cab)
 	label(world, "ELEVATOR DOWN", ROOF_CAB_FRONT + Vector3(2.0, 3.9, 0), 56, Color(1, 0.85, 0.4))
@@ -678,7 +678,6 @@ static func _zip_post(world: Node3D, base: Vector3, to_site: int, at_site: int) 
 	var d: Dictionary = SITES[to_site]
 	box(world, base + Vector3(0, ZIP_POLE_H / 2, 0), Vector3(0.4, ZIP_POLE_H, 0.4), Color(0.25, 0.25, 0.3))
 	box(world, base + Vector3(0, ZIP_POLE_H, 0), Vector3(1.8, 0.25, 0.25), Color(0.25, 0.25, 0.3))
-	box(world, base + Vector3(0, 0.03, 0), Vector3(ZIP_USE_RADIUS * 1.6, 0.06, ZIP_USE_RADIUS * 1.6), Color(0.3, 0.8, 1.0), false, Vector3.ZERO, 0.6)
 	var text := "ZIPLINE\n%s" % d.name
 	if to_site != 0:
 		text += "\ndifficulty %d/4  ·  pay x%s" % [int(d.level), str(d.pay)]

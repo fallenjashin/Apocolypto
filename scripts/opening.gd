@@ -5,7 +5,7 @@ extends Node
 ## Only then do you get the controls. The day has NOT started: the asteroid only comes once
 ## you sit down with her (press E at her table).
 ##
-## Press Space to skip it.
+## Press Space or Esc to skip it.
 
 const HOLD := 0.8          # standing in the elevator before the walk
 const WALK := 4.4          # seconds to walk out
@@ -36,8 +36,9 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("jump") and not done:
+	if (event.is_action_pressed("jump") or event.is_action_pressed("menu")) and not done:
 		skip()
+		get_viewport().set_input_as_handled()
 
 
 func _wife_yaw(p: Player) -> float:

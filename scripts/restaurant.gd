@@ -2,21 +2,26 @@ class_name Restaurant
 extends Node3D
 ## The home roof as an open-air restaurant, plus everything that happens on it around the
 ## asteroid: the diners (your wife among them), the helicopters that drop the specimen
-## cage and the military radio (the store), and the people who flee to the elevator.
+## cage and the military tv (the store), and the people who flee to the elevator.
 ##
 ## It is all local scenery built from simple shapes, the same on every peer. The only thing
-## that is shared is *when* the evening starts and *which table* the radio lands on (both
+## that is shared is *when* the evening starts and *which table* the tv lands on (both
 ## come from Game). After that every peer plays the same timeline: every animation here is a
 ## pure function of `evening_t` (seconds since the evening started), so tests can jump
 ## around in time and a late joiner can jump straight to the finished state.
 
 const IMPACT := 4.0          # when the asteroid hits, in evening seconds (Intro uses this too)
 const AFTER := 120.0         # "the evening is long over": the settled state
+const WIFE_TURN_MAX := 1.2   # how far (radians, about 70 degrees) she can turn her head: not past her shoulders
 const STAND_TIME := 0.8
 const RUN_SPEED := 4.8
 const WIFE_NAME := "your wife"
 
-# Helicopter A carries the cage; B carries the radio. Times are in evening seconds.
+# Before the asteroid, your phone on the table breaks into an emergency broadcast (seconds).
+const BROADCAST_LEN := 41.0
+const RING_LEN := 3.0
+
+# Helicopter A carries the cage; B carries the tv. Times are in evening seconds.
 const A_IN := 6.0
 const A_LOWER0 := 12.0
 const A_LOWER1 := 18.0
@@ -32,7 +37,7 @@ const HOOK := 7.0                         # cable length between helicopter and 
 const TABLE_TOP := 0.805
 const DOOR_IN := Vector3(15.3, 0.0, 0.0)  # where the fleeing diners vanish: inside the elevator
 
-## Table 0 is yours and your wife's. The radio lands on one of the others.
+## Table 0 is yours and your wife's. The tv lands on one of the others.
 const TABLES := [
 	{"pos": Vector2(4, -6), "ang": 0.0},
 	{"pos": Vector2(-4, -12), "ang": 0.5},
@@ -43,6 +48,27 @@ const TABLES := [
 	{"pos": Vector2(-13, -13), "ang": 0.2},
 	{"pos": Vector2(-9.5, 11.5), "ang": 1.2},
 ]
+
+## What the emergency broadcast says and when each line appears: [seconds, text, colour].
+## The bounties come straight from the species table, so they never drift out of date.
+static func broadcast_lines() -> Array:
+	var out := [
+		[3.0, "BREAKING: the object that entered orbit overnight is not an asteroid.", Color(1, 1, 1)],
+		[7.5, "Government scientists confirm it is OCCUPIED. Alien life is aboard.", Color(1, 1, 1)],
+		[12.0, "An emergency EVACUATION has been announced for the entire city.", Color(1.0, 0.85, 0.4)],
+		[16.0, "Officials say they have a plan to control the situation.", Color(1, 1, 1)],
+		[20.0, "To carry it out, the military must STUDY the aliens. That means capturing them alive.", Color(1, 1, 1)],
+		[25.0, "BOUNTIES, paid on delivery to military collection:", Color(1.0, 0.85, 0.4)],
+	]
+	var t := 26.5
+	for sp in ["skitter", "brute", "glimmer"]:
+		var d: Dictionary = Specimen.SPECIES[sp]
+		out.append([t, "%s   $%d   %s" % [String(d.label).to_upper(), int(d.value), Specimen.INFO[sp].blurb], (d.color as Color).lightened(0.35)])
+		t += 2.0
+	out.append([32.5, "STALKER   no bounty   it hunts people. Stun it and run.", Color(1.0, 0.45, 0.4)])
+	out.append([37.0, "WARNING: the object has changed course. IMPACT IMMINENT.", Color(1.0, 0.3, 0.3)])
+	return out
+
 
 ## Person 0 is your wife (west seat of table 0, facing the elevator). Persons 1..14 are the
 ## diners at tables 1..7, two to a table.
@@ -88,7 +114,13 @@ class Diner extends Node3D:
 
 var evening_t := -1.0          # -1 = the dinner hasn't ended yet
 var clock := 0.0               # always runs: drives the idle animations
-var radio_table := 1
+var tv_table := 1
+var broadcast_t := -1.0        # seconds into the emergency broadcast, -1 = not started
+var watch := Vector3.INF       # where your wife looks (the local player's eyes), INF = nowhere in particular
+var wife_look := Vector2.ZERO  # her head: x = turn left/right, y = tilt up/down (relative to her body)
+var phone: Node3D
+var phone_mat: StandardMaterial3D
+var tv_screen_mat: StandardMaterial3D
 var wave_t0 := -1.0            # when your wife started waving (on `clock`), -1 = not waving
 var diners: Array[Diner] = []
 var tree_blob: ArrayMesh
@@ -98,14 +130,14 @@ var cage_pad: Node3D
 var cables: Array[MeshInstance3D] = []
 var heli_a: Node3D
 var heli_b: Node3D
-var radio: Node3D
+var tv: Node3D
 var chute: Node3D
-var radio_label: Label3D
+var tv_label: Label3D
 var centers: Array[Node3D] = []
 var bulbs: MultiMeshInstance3D
 var _mats := {}
 var _cage_state := -1
-var _radio_landed := false
+var _tv_landed := false
 
 
 # --- the pieces ---------------------------------------------------------------
@@ -198,21 +230,59 @@ func near_wife(pos: Vector3, r := 4.0) -> bool:
 	return Vector2(pos.x, pos.z).distance_to(Vector2(seat_pos(0, 1).x, seat_pos(0, 1).z)) <= r
 
 
-## The radio's spot on its table.
-func radio_pos() -> Vector3:
-	return table_pos(radio_table) + Vector3(0, TABLE_TOP, 0)
+## The tv's spot on its table.
+func tv_pos() -> Vector3:
+	return table_pos(tv_table) + Vector3(0, TABLE_TOP, 0)
 
 
-func radio_ready() -> bool:
+func tv_ready() -> bool:
 	return evening_t >= B_LAND
 
 
-func radio_near(pos: Vector3, r := 3.4) -> bool:
-	return radio_ready() and Vector2(pos.x, pos.z).distance_to(Vector2(radio_pos().x, radio_pos().z)) <= r and absf(pos.y - radio_pos().y) < 3.0
+func tv_near(pos: Vector3, r := 3.4) -> bool:
+	return tv_ready() and Vector2(pos.x, pos.z).distance_to(Vector2(tv_pos().x, tv_pos().z)) <= r and absf(pos.y - tv_pos().y) < 3.0
 
 
 func cage_landed() -> bool:
 	return evening_t >= A_LOWER1
+
+
+## Your wife turns her head toward `watch`, but only as far as her shoulders allow.
+func wife_look_target() -> Vector2:
+	if watch == Vector3.INF:
+		return Vector2.ZERO
+	var head := seat_pos(0, 1) + Vector3(0, 1.25, 0)
+	var rel := angle_difference(yaw_to(seat_pos(0, 1), table_pos(0)), yaw_to(head, watch))
+	var flat := Vector2(watch.x - head.x, watch.z - head.z).length()
+	return Vector2(clampf(rel, -WIFE_TURN_MAX, WIFE_TURN_MAX), clampf(atan2(watch.y - head.y, maxf(flat, 0.1)), -0.45, 0.45))
+
+
+func broadcast_active() -> bool:
+	return broadcast_t >= 0.0 and evening_t < 0.0
+
+
+func broadcast_done() -> bool:
+	return broadcast_t >= BROADCAST_LEN
+
+
+func phone_ringing() -> bool:
+	return broadcast_active() and broadcast_t < RING_LEN
+
+
+## The lines of the broadcast that have appeared so far.
+func broadcast_shown() -> Array:
+	var out := []
+	if broadcast_t < 0.0:
+		return out
+	for ln in broadcast_lines():
+		if broadcast_t >= float(ln[0]):
+			out.append(ln)
+	return out
+
+
+## Where the TV faces: toward the middle of the roof.
+func tv_yaw() -> float:
+	return yaw_to(tv_pos(), Vector3(-4.0, 0.0, 0.0))
 
 
 func diners_visible() -> int:
@@ -235,7 +305,9 @@ func build() -> void:
 	_string_lights()
 	_extras()
 	_cage()
-	_radio()
+	_tv()
+	_phone()
+	_furniture()
 	_helicopters()
 	for k in PEOPLE.size():
 		_diner(k)
@@ -525,7 +597,7 @@ func _extras() -> void:
 		_add(lan, _cyl(0.09, 0.14, 0.04), Vector3(0, 0.32, 0), _m(Color(0.15, 0.15, 0.16), 0.5, 0.6))
 
 
-# --- the cage and the radio ---------------------------------------------------
+# --- the cage and the tv ---------------------------------------------------
 
 func _cage() -> void:
 	cage = Node3D.new()
@@ -593,21 +665,33 @@ func _cage() -> void:
 		cables.append(cb)
 
 
-func _radio() -> void:
-	radio = Node3D.new()
-	radio.name = "Radio"
-	add_child(radio)
+func _tv() -> void:
+	tv = Node3D.new()
+	tv.name = "Tv"
+	add_child(tv)
 	var olive := _m(Color(0.3, 0.36, 0.24), 0.6, 0.3)
-	_add(radio, _box(0.5, 0.3, 0.26), Vector3(0, 0.15, 0), olive)
-	_add(radio, _box(0.2, 0.2, 0.02), Vector3(-0.1, 0.15, -0.135), _m(Color(0.08, 0.08, 0.08), 0.9))
-	_add(radio, _box(0.13, 0.06, 0.02), Vector3(0.13, 0.22, -0.135), _m(Color(0.3, 1.0, 0.5), 0.5, 0.0, 2.5))
-	_add(radio, _cyl(0.025, 0.025, 0.04), Vector3(0.13, 0.1, -0.14), _m(Color(0.12, 0.12, 0.12), 0.5), Vector3(PI / 2.0, 0, 0))
-	_add(radio, _box(0.3, 0.03, 0.03), Vector3(0, 0.33, 0), _m(Color(0.1, 0.1, 0.1), 0.6, 0.5))
-	_add(radio, _cyl(0.008, 0.008, 0.9), Vector3(0.2, 0.75, 0.08), _m(Color(0.7, 0.7, 0.72), 0.3, 0.8), Vector3(0.0, 0, -0.08))
-	radio_label = Level.label(radio, "MILITARY RADIO\nB: store", Vector3(0, 1.45, 0), 48, Color(0.6, 1.0, 0.6))
-	# The parachute: a canopy and its lines, above the radio.
+	var steel := _m(Color(0.7, 0.7, 0.72), 0.3, 0.8)
+	_add(tv, _cyl(0.15, 0.17, 0.02), Vector3(0, 0.01, 0), steel)
+	_add(tv, _box(0.06, 0.12, 0.05), Vector3(0, 0.08, 0), steel)
+	_add(tv, _box(0.6, 0.38, 0.1), Vector3(0, 0.33, 0.01), olive)             # the olive military casing
+	_add(tv, _box(0.54, 0.32, 0.01), Vector3(0, 0.33, -0.044), _m(Color(0.04, 0.04, 0.05), 0.2))
+	tv_screen_mat = _m(Color(0.25, 0.55, 1.0), 0.2, 0.0, 1.3)
+	_add(tv, _box(0.5, 0.28, 0.01), Vector3(0, 0.33, -0.05), tv_screen_mat)
+	var scr := Label3D.new()
+	scr.text = "ALIEN BOUNTY\nNETWORK"
+	scr.font_size = 48
+	scr.pixel_size = 0.0016
+	scr.outline_size = 0
+	scr.modulate = Color(1, 1, 1)
+	scr.position = Vector3(0, 0.34, -0.058)
+	scr.rotation.y = PI
+	tv.add_child(scr)
+	for sgn in [-1.0, 1.0]:
+		_add(tv, _cyl(0.004, 0.004, 0.32), Vector3(sgn * 0.07, 0.65, 0.03), steel, Vector3(0, 0, -sgn * 0.45))
+	tv_label = Level.label(tv, "MILITARY TV\nB: aliens and store", Vector3(0, 0.95, 0), 40, Color(0.6, 1.0, 0.6))
+	# The parachute: a canopy and its lines, above the tv.
 	chute = Node3D.new()
-	radio.add_child(chute)
+	tv.add_child(chute)
 	var canopy := SphereMesh.new()
 	canopy.radius = 1.5
 	canopy.height = 1.5
@@ -626,7 +710,290 @@ func _radio() -> void:
 		var d := rim - start
 		var ln := _add(chute, _box(0.012, 0.012, 1.0), (rim + start) / 2.0, _m(Color(0.9, 0.9, 0.85), 0.9))
 		ln.transform = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP) * Basis.from_scale(Vector3(1, 1, d.length())), (rim + start) / 2.0)
-	radio.visible = false
+	tv.visible = false
+
+
+# --- your phone ----------------------------------------------------------------
+
+func _phone() -> void:
+	phone = Node3D.new()
+	phone.name = "Phone"
+	var tp := table_pos(0)
+	phone.position = tp + Vector3(0.45, TABLE_TOP + 0.005, -0.42)   # at your place, to your right
+	phone.rotation.y = 0.35
+	add_child(phone)
+	_add(phone, _box(0.145, 0.009, 0.072), Vector3.ZERO, _m(Color(0.1, 0.1, 0.12), 0.25, 0.7))
+	phone_mat = StandardMaterial3D.new()
+	phone_mat.albedo_color = Color(0.03, 0.04, 0.06)
+	phone_mat.emission_enabled = true
+	phone_mat.emission = Color(1.0, 0.15, 0.1)
+	phone_mat.emission_energy_multiplier = 0.0
+	_add(phone, _box(0.132, 0.002, 0.062), Vector3(0, 0.0055, 0), phone_mat)
+	var snd := AudioStreamPlayer3D.new()
+	snd.name = "Ring"
+	snd.stream = _ring_sound()
+	snd.unit_size = 6.0
+	snd.max_distance = 60.0
+	snd.volume_db = 2.0
+	phone.add_child(snd)
+
+
+## Rings and buzzes for the first seconds of the broadcast, then glows like a live news feed.
+func _update_phone() -> void:
+	var ringing := phone_ringing()
+	var live := broadcast_active() and not ringing
+	var snd := phone.get_node("Ring") as AudioStreamPlayer3D
+	if ringing:
+		phone_mat.emission = Color(1.0, 0.15, 0.1) if fmod(clock * 3.0, 1.0) < 0.5 else Color(1.0, 0.9, 0.9)
+		phone_mat.emission_energy_multiplier = 2.4
+		phone.position.x = table_pos(0).x + 0.45 + 0.004 * sin(clock * 90.0)
+		if not snd.playing and is_inside_tree():
+			snd.play()
+	else:
+		phone.position.x = table_pos(0).x + 0.45
+		phone_mat.emission = Color(0.4, 0.55, 1.0)
+		phone_mat.emission_energy_multiplier = 1.1 if live else 0.0
+		if snd.playing:
+			snd.stop()
+
+
+## An emergency-alert style tone: three short double-tone beeps, then a pause.
+static func _ring_sound() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 1.2)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		var tm := float(i) / rate
+		var beep := fposmod(tm, 0.3) < 0.2 and tm < 0.9
+		var v := 0.0
+		if beep:
+			v = (sin(TAU * 853.0 * tm) + sin(TAU * 960.0 * tm)) * 0.3
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 30000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
+
+
+# --- more furniture ------------------------------------------------------------
+
+## An invisible solid box: furniture you can't walk through.
+func _solid(pos: Vector3, size: Vector3, yaw := 0.0) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos + Vector3(0, size.y / 2.0, 0)
+	body.rotation.y = yaw
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	add_child(body)
+
+
+func _furniture() -> void:
+	_bar()
+	_lounge()
+	_benches()
+	_umbrellas()
+	_service_pieces()
+
+
+func _bar() -> void:
+	# A bar along the east wall, north of the elevator: counter, stools, bottles and a back shelf.
+	var wood := Textures.surface("wood", Color(0.55, 0.38, 0.26))
+	var top := _m(Color(0.1, 0.1, 0.11), 0.2, 0.2)
+	var steel := _m(Color(0.75, 0.76, 0.78), 0.3, 0.8)
+	var b := Node3D.new()
+	b.name = "Bar"
+	b.position = Vector3(15.3, 0, -11.5)
+	add_child(b)
+	_solid(b.position, Vector3(0.75, 1.1, 6.0))
+	_add(b, _box(0.75, 1.08, 6.0), Vector3(0, 0.54, 0), wood)
+	_add(b, _box(1.0, 0.06, 6.2), Vector3(-0.08, 1.11, 0), top)
+	_add(b, _box(0.06, 0.06, 5.8), Vector3(-0.45, 0.35, 0), steel)   # foot rail
+	_solid(b.position + Vector3(1.3, 0, 0), Vector3(0.5, 0.9, 5.6))
+	_add(b, _box(0.5, 0.9, 5.6), Vector3(1.3, 0.45, 0), wood)
+	for y in [1.35, 1.75]:
+		_add(b, _box(0.25, 0.04, 5.4), Vector3(1.45, y, 0), wood)
+	var cols := [Color(0.15, 0.35, 0.15), Color(0.5, 0.25, 0.1), Color(0.7, 0.7, 0.75), Color(0.35, 0.1, 0.15), Color(0.85, 0.75, 0.4), Color(0.1, 0.2, 0.4)]
+	for k in 16:
+		var z := -2.5 + 0.34 * k
+		_add(b, _cyl(0.04, 0.045, 0.28), Vector3(1.45, 1.51, z), _m(cols[k % 6], 0.2, 0.0, 0.0))
+		_add(b, _cyl(0.015, 0.025, 0.1), Vector3(1.45, 1.7, z), _m(cols[k % 6], 0.2))
+		if k % 2 == 0:
+			_add(b, _cyl(0.035, 0.03, 0.09), Vector3(1.45, 1.92, z), _m(Color(0.85, 0.92, 1.0, 0.3), 0.05))
+	for k in 5:
+		var st := Node3D.new()
+		st.position = Vector3(-0.95, 0, -2.2 + 1.1 * k)
+		b.add_child(st)
+		_add(st, _cyl(0.2, 0.2, 0.06), Vector3(0, 0.72, 0), _m(Color(0.6, 0.15, 0.15), 0.6))
+		_add(st, _cyl(0.025, 0.025, 0.68), Vector3(0, 0.36, 0), steel)
+		_add(st, _cyl(0.16, 0.18, 0.03), Vector3(0, 0.015, 0), steel)
+		_solid(b.position + st.position, Vector3(0.4, 0.75, 0.4))
+	var lamp := Level.label(b, "BAR", Vector3(1.0, 2.5, 0), 50, Color(1.0, 0.85, 0.5))
+	lamp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+
+
+func _sofa(pos: Vector3, toward: Vector3, length: float, fabric: Color) -> void:
+	var s := Node3D.new()
+	s.position = pos
+	s.rotation.y = yaw_to(pos, toward)
+	add_child(s)
+	var cloth := _m(fabric, 0.95)
+	var cush := _m(fabric.lightened(0.15), 0.95)
+	var legs := _m(Color(0.2, 0.14, 0.1), 0.6)
+	_solid(pos, Vector3(length, 0.9, 0.95), s.rotation.y)
+	_add(s, _box(length, 0.3, 0.9), Vector3(0, 0.3, 0), cloth)
+	_add(s, _box(length, 0.55, 0.22), Vector3(0, 0.7, 0.34), cloth)
+	for a in [-1.0, 1.0]:
+		_add(s, _box(0.2, 0.28, 0.9), Vector3(a * (length / 2.0 - 0.1), 0.62, 0), cloth)
+	var n := maxi(int(length / 0.7), 1)
+	for k in n:
+		_add(s, _box(length / n - 0.28 / n * 2.0, 0.14, 0.68), Vector3(-length / 2.0 + (k + 0.5) * length / n, 0.52, -0.08), cush)
+	for lx in [-1.0, 1.0]:
+		for lz in [-1.0, 1.0]:
+			_add(s, _cyl(0.025, 0.02, 0.15), Vector3(lx * (length / 2.0 - 0.1), 0.075, lz * 0.38), legs)
+	_add(s, _box(0.34, 0.34, 0.1), Vector3(-length / 2.0 + 0.4, 0.78, 0.2), _m(Color(0.9, 0.7, 0.3), 0.9), Vector3(0.2, 0.1, 0.15))
+
+
+func _lounge() -> void:
+	var c := Vector3(-1.5, 0, 12.0)
+	Level.box(self, c + Vector3(0, 0.02, 0), Vector3(4.8, 0.02, 3.6), Color(0.9, 0.82, 0.68), false, Vector3.ZERO, 0.0, "cloth")
+	_sofa(c + Vector3(-2.1, 0, 0), c, 2.0, Color(0.2, 0.42, 0.48))
+	_sofa(c + Vector3(0, 0, -1.55), c, 2.2, Color(0.2, 0.42, 0.48))
+	_sofa(c + Vector3(1.9, 0, 0.3), c, 1.0, Color(0.85, 0.78, 0.65))
+	_sofa(c + Vector3(0.2, 0, 1.6), c, 1.0, Color(0.85, 0.78, 0.65))
+	var ct := Node3D.new()
+	ct.position = c
+	add_child(ct)
+	_solid(c, Vector3(1.2, 0.42, 0.7))
+	_add(ct, _box(1.2, 0.05, 0.7), Vector3(0, 0.4, 0), Textures.surface("wood", Color(0.6, 0.45, 0.32)))
+	for lx in [-0.52, 0.52]:
+		for lz in [-0.28, 0.28]:
+			_add(ct, _box(0.05, 0.38, 0.05), Vector3(lx, 0.19, lz), _m(Color(0.12, 0.12, 0.13), 0.5, 0.6))
+	_add(ct, _cyl(0.1, 0.08, 0.14), Vector3(0.2, 0.5, 0.05), _m(Color(0.7, 0.85, 0.95, 0.5), 0.05))
+	_add(ct, _sph(0.06, 8), Vector3(0.2, 0.62, 0.05), _m(Color(0.95, 0.4, 0.45), 0.7))
+	_add(ct, _box(0.28, 0.025, 0.2), Vector3(-0.3, 0.44, -0.05), _m(Color(0.8, 0.2, 0.2), 0.8), Vector3(0, 0.3, 0))
+	for lp in [Vector3(-3.8, 0, 10.3), Vector3(1.4, 0, 14.0)]:   # floor lamps
+		var l := Node3D.new()
+		l.position = lp
+		add_child(l)
+		_add(l, _cyl(0.16, 0.18, 0.03), Vector3(0, 0.015, 0), _m(Color(0.2, 0.2, 0.22), 0.5, 0.6))
+		_add(l, _cyl(0.015, 0.015, 1.5), Vector3(0, 0.75, 0), _m(Color(0.7, 0.55, 0.3), 0.4, 0.8))
+		_add(l, _cyl(0.17, 0.25, 0.3), Vector3(0, 1.62, 0), _m(Color(1.0, 0.9, 0.7, 0.85), 0.5, 0.0, 1.3))
+	_tree(Vector3(1.9, 0, 10.2), 2.2, 7)
+
+
+func _bench(pos: Vector3, yaw: float) -> void:
+	var b := Node3D.new()
+	b.position = pos
+	b.rotation.y = yaw
+	add_child(b)
+	var wood := Textures.surface("wood", Color(0.62, 0.45, 0.3))
+	var iron := _m(Color(0.12, 0.12, 0.13), 0.5, 0.6)
+	_solid(pos, Vector3(1.8, 0.8, 0.55), yaw)
+	for k in 4:
+		_add(b, _box(1.8, 0.04, 0.1), Vector3(0, 0.45, -0.17 + 0.115 * k), wood)
+	for k in 3:
+		_add(b, _box(1.8, 0.07, 0.03), Vector3(0, 0.62 + 0.11 * k, 0.24), wood, Vector3(-0.15, 0, 0))
+	for sx in [-0.8, 0.8]:
+		_add(b, _box(0.05, 0.45, 0.45), Vector3(sx, 0.22, 0.0), iron)
+		_add(b, _box(0.05, 0.4, 0.05), Vector3(sx, 0.65, 0.24), iron)
+
+
+func _benches() -> void:
+	# Facing outward, to look at the city over the railing.
+	_bench(Vector3(-8.0, 0, -16.3), 0.0)
+	_bench(Vector3(-4.0, 0, -16.3), 0.0)
+	_bench(Vector3(-15.9, 0, -9.5), PI / 2.0)
+
+
+func _umbrellas() -> void:
+	var cols := [Color(0.95, 0.92, 0.82), Color(0.55, 0.7, 0.8), Color(0.95, 0.92, 0.82), Color(0.85, 0.6, 0.5)]
+	var steel := _m(Color(0.7, 0.7, 0.72), 0.3, 0.8)
+	var k := 0
+	for ti in [1, 4, 6, 7]:
+		var tp := table_pos(ti)
+		var a: float = TABLES[ti].ang
+		var perp := Vector3(-sin(a), 0.0, cos(a))
+		var base := tp + perp * 1.9
+		var u := Node3D.new()
+		u.position = base
+		add_child(u)
+		_solid(base, Vector3(0.3, 1.0, 0.3))
+		_add(u, _cyl(0.2, 0.22, 0.06), Vector3(0, 0.03, 0), _m(Color(0.25, 0.25, 0.27), 0.6, 0.4))
+		_add(u, _cyl(0.03, 0.03, 2.5), Vector3(0, 1.25, 0), steel)
+		var arm_to := -perp * 1.55
+		var arm := _add(u, _box(0.04, 0.04, 1.0), Vector3(0, 2.5, 0) + arm_to / 2.0, steel)
+		arm.transform = Transform3D(Basis.looking_at(arm_to.normalized(), Vector3.UP) * Basis.from_scale(Vector3(1, 1, arm_to.length())), Vector3(0, 2.5, 0) + arm_to / 2.0)
+		var canopy := _cyl(0.02, 1.7, 0.4, 12)
+		var cm := StandardMaterial3D.new()
+		cm.albedo_color = cols[k % 4]
+		cm.roughness = 0.9
+		cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_add(u, canopy, Vector3(0, 2.38, 0) + arm_to, cm)
+		k += 1
+
+
+func _service_pieces() -> void:
+	var steel := _m(Color(0.75, 0.76, 0.78), 0.3, 0.8)
+	var wood := Textures.surface("wood", Color(0.62, 0.45, 0.3))
+	# A dessert trolley.
+	var tr := Node3D.new()
+	tr.position = Vector3(8.0, 0, -1.6)
+	tr.rotation.y = 0.4
+	add_child(tr)
+	_solid(tr.position, Vector3(1.0, 0.9, 0.6), 0.4)
+	_add(tr, _box(0.95, 0.04, 0.55), Vector3(0, 0.85, 0), steel)
+	_add(tr, _box(0.95, 0.04, 0.55), Vector3(0, 0.3, 0), steel)
+	for lx in [-0.45, 0.45]:
+		_add(tr, _box(0.03, 0.85, 0.03), Vector3(lx, 0.42, 0.26), steel)
+		_add(tr, _box(0.03, 0.85, 0.03), Vector3(lx, 0.42, -0.26), steel)
+		_add(tr, _cyl(0.07, 0.07, 0.04), Vector3(lx, 0.07, 0.3), _m(Color(0.1, 0.1, 0.1), 0.8), Vector3(0, 0, PI / 2.0))
+		_add(tr, _cyl(0.07, 0.07, 0.04), Vector3(lx, 0.07, -0.3), _m(Color(0.1, 0.1, 0.1), 0.8), Vector3(0, 0, PI / 2.0))
+	_add(tr, _box(0.04, 0.04, 0.55), Vector3(-0.5, 0.95, 0), steel)
+	_add(tr, _cyl(0.17, 0.12, 0.09), Vector3(-0.2, 0.92, 0.0), _m(Color(0.95, 0.9, 0.85), 0.4))
+	_add(tr, _cyl(0.14, 0.14, 0.1), Vector3(-0.2, 1.01, 0.0), _m(Color(0.95, 0.85, 0.55), 0.8))
+	_add(tr, _sph(0.03, 8), Vector3(-0.2, 1.08, 0.0), _m(Color(0.8, 0.1, 0.12), 0.6))
+	var dome := _sph(0.2, 12)
+	_add(tr, dome, Vector3(0.25, 0.9, 0.0), _m(Color(0.85, 0.92, 1.0, 0.35), 0.05)).scale = Vector3(1, 0.9, 1)
+	_add(tr, _cyl(0.1, 0.09, 0.05), Vector3(0.25, 0.9, 0.0), _m(Color(0.95, 0.75, 0.5), 0.8))
+	for k in 3:
+		_add(tr, _cyl(0.04, 0.04, 0.2), Vector3(-0.3 + 0.12 * k, 0.43, 0.05), _m(Color(0.4, 0.1, 0.15), 0.3))
+	# A wine bucket on a stand beside your table.
+	var ws := Node3D.new()
+	ws.position = table_pos(0) + Vector3(0, 0, -1.9)
+	add_child(ws)
+	_solid(ws.position, Vector3(0.4, 1.0, 0.4))
+	for k in 3:
+		var a := TAU * k / 3.0
+		_add(ws, _cyl(0.012, 0.012, 1.0), Vector3(cos(a) * 0.12, 0.5, sin(a) * 0.12), steel, Vector3(sin(a) * 0.14, 0, -cos(a) * 0.14))
+	_add(ws, _cyl(0.18, 0.12, 0.26), Vector3(0, 0.95, 0), steel)
+	_add(ws, _cyl(0.04, 0.04, 0.26), Vector3(0, 1.2, 0), _m(Color(0.08, 0.22, 0.1), 0.2))
+	_add(ws, _cyl(0.015, 0.02, 0.1), Vector3(0, 1.38, 0), _m(Color(0.08, 0.22, 0.1), 0.2))
+	# A chalkboard menu by the host stand.
+	var cb := Node3D.new()
+	cb.position = Vector3(9.6, 0, -3.2)
+	cb.rotation.y = 0.9
+	add_child(cb)
+	_solid(cb.position, Vector3(0.7, 1.1, 0.5), 0.9)
+	for sgn in [-1.0, 1.0]:
+		_add(cb, _box(0.04, 1.2, 0.04), Vector3(sgn * 0.3, 0.55, sgn * -0.15 + 0.15), wood, Vector3(sgn * 0.12, 0, 0))
+	_add(cb, _box(0.62, 0.8, 0.04), Vector3(0, 0.7, -0.06), _m(Color(0.1, 0.13, 0.12), 0.9), Vector3(-0.1, 0, 0))
+	var menu := Label3D.new()
+	menu.text = "TONIGHT\nsteak\nsalmon\npasta"
+	menu.font_size = 40
+	menu.pixel_size = 0.0022
+	menu.outline_size = 0
+	menu.modulate = Color(0.95, 0.95, 0.9)
+	menu.position = Vector3(0, 0.7, -0.09)
+	menu.rotation = Vector3(-0.1, PI, 0)
+	cb.add_child(menu)
 
 
 # --- helicopters -------------------------------------------------------------
@@ -676,7 +1043,7 @@ func _helicopters() -> void:
 	heli_a.name = "HeliCage"
 	add_child(heli_a)
 	heli_b = _heli()
-	heli_b.name = "HeliRadio"
+	heli_b.name = "HeliTv"
 	add_child(heli_b)
 
 
@@ -841,12 +1208,14 @@ func _pose(d: Diner, et: float) -> void:
 			d.rarm.rotation.x = seat_a + 0.7 * eat
 			d.rfore.rotation.x = seat_f + 0.8 * eat
 			d.head.rotation = Vector3(0.05 * sin(clock * 0.9 + d.idx), sin(clock * 0.45 + d.idx * 2.0) * 0.4, 0)
+			if d.idx == 0:
+				d.head.rotation = Vector3(wife_look.y + 0.02 * sin(clock * 0.9), wife_look.x + 0.03 * sin(clock * 0.45), 0)
 			if d.idx == 0 and wave_t0 >= 0.0:
 				var w := clock - wave_t0
 				var up := smoothstep(0.0, 0.5, w)
 				d.rarm.rotation = Vector3(seat_a * (1.0 - up), 0, 2.6 * up)
 				d.rfore.rotation = Vector3(0, 0, 0.55 * sin(w * 10.0) * up)
-				d.head.rotation = Vector3(-0.05 * up, 0, 0.12 * up)
+				d.head.rotation = Vector3(wife_look.y - 0.05 * up, wife_look.x, 0.12 * up)
 		d.hips.position = Vector3(0, hz, 0)
 	else:
 		var at := _on_path(d, run_dist)
@@ -866,20 +1235,29 @@ func _pose(d: Diner, et: float) -> void:
 
 # --- the timeline ------------------------------------------------------------
 
-## Dinner is on: the cage and radio aren't here yet and everyone is seated.
+## Dinner is on: the cage and tv aren't here yet and everyone is seated.
 func reset() -> void:
 	evening_t = -1.0
+	broadcast_t = -1.0
 	wave_t0 = -1.0
-	_radio_landed = false
+	_tv_landed = false
 	_cage_state = -1
 	for c in centers:
 		c.visible = true
 	_update()
 
 
-## The evening begins now: the asteroid is about to come down. `table` is where the radio lands.
+## Your phone starts the emergency broadcast: the asteroid comes when it ends. `table` is where the TV lands.
+func start_broadcast(table: int) -> void:
+	tv_table = table
+	broadcast_t = 0.0
+	wave_t0 = -1.0
+	_update()
+
+
+## The evening begins now: the asteroid is about to come down. `table` is where the tv lands.
 func start_evening(table: int) -> void:
-	radio_table = table
+	tv_table = table
 	evening_t = 0.0
 	_update()
 
@@ -888,7 +1266,8 @@ func start_evening(table: int) -> void:
 func ensure_after(table: int) -> void:
 	if evening_t >= 0.0:
 		return
-	radio_table = table
+	tv_table = table
+	broadcast_t = -1.0
 	evening_t = AFTER
 	_update()
 
@@ -902,6 +1281,9 @@ func advance(dt: float) -> void:
 	clock += dt
 	if evening_t >= 0.0:
 		evening_t = minf(evening_t + dt, AFTER)
+	elif broadcast_t >= 0.0:
+		broadcast_t = minf(broadcast_t + dt, BROADCAST_LEN)
+	wife_look = wife_look.lerp(wife_look_target(), 1.0 - exp(-7.0 * dt))
 	_update()
 
 
@@ -917,10 +1299,12 @@ func _update() -> void:
 	for d in diners:
 		_pose(d, evening_t)
 	_update_cage_heli(evening_t)
-	_update_radio_heli(evening_t)
+	_update_tv_heli(evening_t)
 	for c in centers:
-		c.visible = not (evening_t >= B_LAND and centers.find(c) == radio_table)
-	radio_label.visible = evening_t >= B_LAND
+		c.visible = not (evening_t >= B_LAND and centers.find(c) == tv_table)
+	tv_label.visible = evening_t >= B_LAND
+	tv_screen_mat.emission_energy_multiplier = 1.2 + 0.25 * sin(clock * 5.0)
+	_update_phone()
 
 
 func _spin(h: Node3D) -> void:
@@ -998,8 +1382,8 @@ func _update_cage_heli(et: float) -> void:
 		cb.transform = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP) * Basis.from_scale(Vector3(1, 1, d.length())), (hook + corner) / 2.0)
 
 
-func _update_radio_heli(et: float) -> void:
-	var target := radio_pos()
+func _update_tv_heli(et: float) -> void:
+	var target := tv_pos()
 	var hover := Vector3(target.x, 24.0, target.z)
 	var start := Vector3(target.x - 200.0, 40.0, target.z + 45.0)
 	var away := Vector3(target.x + 200.0, 55.0, target.z - 30.0)
@@ -1007,7 +1391,7 @@ func _update_radio_heli(et: float) -> void:
 	var yaw_out := yaw_to(hover, away)
 	if et < B_IN:
 		_hide_heli(heli_b)
-		radio.visible = false
+		tv.visible = false
 		return
 	if et >= B_OUT:
 		_hide_heli(heli_b)
@@ -1021,22 +1405,22 @@ func _update_radio_heli(et: float) -> void:
 			pos = hover.lerp(away, k)
 			yaw = lerp_angle(yaw_in, yaw_out, _ease(k * 3.0))
 		_set_heli(heli_b, pos, yaw, -0.08 if et < B_DROP else 0.0)
-	radio.visible = true
+	tv.visible = true
+	tv.rotation = Vector3(0, tv_yaw(), 0)
 	if et < B_DROP:
 		# Still hanging under the helicopter, canopy packed.
 		var hp := heli_b.position + Vector3(0, -3.0, 0)
-		radio.position = hp
+		tv.position = hp
 		chute.visible = false
 	elif et < B_LAND:
 		var k2 := (et - B_DROP) / (B_LAND - B_DROP)
 		var sway := (1.0 - k2) * 0.9
-		radio.position = Vector3(hover.x + sin(clock * 1.2) * sway, lerpf(hover.y - 3.0, target.y, k2), hover.z + cos(clock * 0.9) * sway)
-		radio.rotation.z = sin(clock * 1.2) * 0.12 * (1.0 - k2)
+		tv.position = Vector3(hover.x + sin(clock * 1.2) * sway, lerpf(hover.y - 3.0, target.y, k2), hover.z + cos(clock * 0.9) * sway)
+		tv.rotation.z = sin(clock * 1.2) * 0.12 * (1.0 - k2)
 		chute.visible = true
 		chute.scale = Vector3.ONE * lerpf(0.15, 1.0, _ease((et - B_DROP) / 1.5))
 	else:
-		radio.position = target
-		radio.rotation = Vector3.ZERO
+		tv.position = target
 		var fall := clampf((et - B_LAND) / 1.6, 0.0, 1.0)
 		chute.visible = fall < 1.0
 		chute.scale = Vector3(1.0 + fall, 1.0 - fall * 0.85, 1.0 + fall)

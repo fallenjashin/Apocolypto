@@ -17,6 +17,13 @@ const SPECIES := {
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
 }
+## One line for the broadcast and the TV. The details on the TV are built from SPECIES and TEMPERS.
+const INFO := {
+	"skitter": {"blurb": "small, fast and jumpy"},
+	"brute": {"blurb": "huge, slow and territorial"},
+	"glimmer": {"blurb": "rare, blinks away, unstable"},
+	"stalker": {"blurb": "a hunter. Can't be captured"},
+}
 ## Each species has a temper: a rule that changes what the crew has to do.
 ## "hint" is shown on the crosshair readout so players can learn it.
 const TEMPERS := {
@@ -173,7 +180,7 @@ func _explode() -> void:
 			away = Vector3(randf() - 0.5, 0, randf() - 0.5)
 		var falloff := 1.0 - clampf(d / BOOM_RADIUS, 0.0, 1.0) * 0.6
 		game.shove.rpc(p.peer_id, away.normalized() * BOOM_PUSH * falloff)
-		game.damage_player(p.peer_id, BOOM_DAMAGE * falloff, "an exploding Glimmer")
+		game.damage_player(p.peer_id, BOOM_DAMAGE * falloff, "an exploding Glimmer", species)
 	game.specimen_exploded(self)
 
 
@@ -350,7 +357,7 @@ func _plan_territorial(delta: float) -> Vector3:
 	mood = 1
 	if to.length() < SLAM_DIST:
 		game.shove.rpc(provoked_by, to.normalized() * SLAM_PUSH)
-		game.damage_player(provoked_by, BRUTE_DAMAGE, "a Brute")
+		game.damage_player(provoked_by, BRUTE_DAMAGE, "a Brute", species)
 		provoked_by = 0
 		return Vector3.ZERO
 	return to.normalized() * float(spec.speed) * CHARGE_SPEED
@@ -388,7 +395,7 @@ func _plan_hunter(delta: float) -> Vector3:
 			if attack_cd <= 0.0:
 				attack_cd = STALK_COOLDOWN
 				game.shove.rpc(target.peer_id, to.normalized() * 5.0)
-				game.damage_player(target.peer_id, STALK_DAMAGE, "a Stalker")
+				game.damage_player(target.peer_id, STALK_DAMAGE, "a Stalker", species)
 			return Vector3.ZERO
 	elif game.doors[1] and not maze.is_empty():
 		goal = game.floor_info.cab.door.global_position + Vector3(2.0, 0.0, 0.0)

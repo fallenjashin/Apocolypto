@@ -34,6 +34,17 @@ var menu_root: Control
 var menu_open := false
 var menu_note: Label
 var menu_btns := {}
+var table_menu_root: Control
+var table_menu_open := false
+var bc_root: Control
+var bc_text: RichTextLabel
+var bc_count := -1
+var bc_title: Label
+var tv_root: Control
+var tv_open := false
+var tv_list: VBoxContainer
+var tv_detail: Label
+var tv_sel := "skitter"
 
 
 func _ready() -> void:
@@ -95,11 +106,217 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military radio: store\nE at the elevator panel or a zipline post\nEsc: menu (restart day, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE at the elevator panel or a zipline post\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
 	_build_pause()
+	_build_table_menu()
+	_build_broadcast()
+	_build_tv()
+
+
+func _panel(parent: Control) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	parent.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 22)
+	panel.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	margin.add_child(v)
+	return v
+
+
+func _button(text: String, f: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 44)
+	b.pressed.connect(f)
+	return b
+
+
+## The restaurant menu you look down at once you sit with your wife.
+func _build_table_menu() -> void:
+	table_menu_root = CenterContainer.new()
+	table_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	table_menu_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	table_menu_root.visible = false
+	add_child(table_menu_root)
+	var v := _panel(table_menu_root)
+	v.custom_minimum_size.x = 420
+	var title := Label.new()
+	title.text = "TONIGHT'S MENU"
+	title.add_theme_font_size_override("font_size", 34)
+	v.add_child(title)
+	var sub := Label.new()
+	sub.text = "You sit down across from your wife."
+	sub.modulate = Color(1, 1, 1, 0.7)
+	v.add_child(sub)
+	v.add_child(_button("Start the game", func(): game.start_evening_from_menu()))
+	v.add_child(_button("Change outfit / skin  (coming soon)", func(): game.hud.toast("Outfits and skins aren't in yet. This is a placeholder.")))
+	v.add_child(_button("Stand up", func(): game.stand_up()))
+	var foot := Label.new()
+	foot.text = "Esc also stands you up."
+	foot.add_theme_font_size_override("font_size", 14)
+	foot.modulate = Color(1, 1, 1, 0.7)
+	v.add_child(foot)
+
+
+func open_table_menu() -> void:
+	table_menu_open = true
+	table_menu_root.visible = true
+
+
+func close_table_menu() -> void:
+	table_menu_open = false
+	table_menu_root.visible = false
+
+
+## The phone on the table: lines of the emergency broadcast appear as they are "said".
+func _build_broadcast() -> void:
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -310
+	panel.offset_right = 310
+	panel.offset_top = -71
+	panel.offset_bottom = -70
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.04, 0.08, 0.92)
+	sb.border_color = Color(1.0, 0.25, 0.2)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(18)
+	sb.set_content_margin_all(16)
+	panel.add_theme_stylebox_override("panel", sb)
+	add_child(panel)
+	bc_root = panel
+	var v := VBoxContainer.new()
+	panel.add_child(v)
+	bc_title = Label.new()
+	bc_title.text = "EMERGENCY BROADCAST   ·   LIVE"
+	bc_title.add_theme_font_size_override("font_size", 22)
+	bc_title.modulate = Color(1.0, 0.35, 0.3)
+	v.add_child(bc_title)
+	bc_text = RichTextLabel.new()
+	bc_text.bbcode_enabled = true
+	bc_text.fit_content = true
+	bc_text.scroll_active = false
+	bc_text.custom_minimum_size = Vector2(580, 0)
+	bc_text.add_theme_font_size_override("normal_font_size", 20)
+	bc_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(bc_text)
+	var foot := Label.new()
+	foot.text = "Space: skip"
+	foot.add_theme_font_size_override("font_size", 13)
+	foot.modulate = Color(1, 1, 1, 0.5)
+	v.add_child(foot)
+
+
+func _refresh_broadcast() -> void:
+	var r := Level.restaurant
+	var on := r != null and r.broadcast_active()
+	bc_root.visible = on
+	if not on:
+		bc_count = -1
+		return
+	bc_title.modulate.a = 0.6 + 0.4 * sin(r.clock * 5.0) if r.broadcast_t < Restaurant.RING_LEN else 1.0
+	var lines := r.broadcast_shown()
+	if lines.size() == bc_count:
+		return
+	bc_count = lines.size()
+	var text := "[i]Please stand by...[/i]" if lines.is_empty() else ""
+	for k in range(maxi(0, lines.size() - 8), lines.size()):
+		var ln: Array = lines[k]
+		text += "%s[color=#%s]%s[/color]" % ["\n" if text != "" else "", (ln[2] as Color).to_html(false), ln[1]]
+	bc_text.text = text
+
+
+## The military TV: the alien list (details unlock on contact) and a way into the store.
+func _build_tv() -> void:
+	tv_root = CenterContainer.new()
+	tv_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tv_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv_root.visible = false
+	add_child(tv_root)
+	var v := _panel(tv_root)
+	var title := Label.new()
+	title.text = "ALIEN BOUNTY NETWORK"
+	title.add_theme_font_size_override("font_size", 34)
+	v.add_child(title)
+	var sub := Label.new()
+	sub.text = "Bounties are paid when a specimen is delivered to the pen. Files unlock when you make contact."
+	sub.modulate = Color(1, 1, 1, 0.7)
+	v.add_child(sub)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	v.add_child(row)
+	tv_list = VBoxContainer.new()
+	tv_list.add_theme_constant_override("separation", 6)
+	tv_list.custom_minimum_size.x = 300
+	row.add_child(tv_list)
+	tv_detail = Label.new()
+	tv_detail.autowrap_mode = TextServer.AUTOWRAP_WORD
+	tv_detail.custom_minimum_size = Vector2(420, 200)
+	tv_detail.add_theme_font_size_override("font_size", 18)
+	row.add_child(tv_detail)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 12)
+	btns.add_child(_button("Military store", func(): game.open_store_from_tv()))
+	btns.add_child(_button("Close", func(): game.close_tv()))
+	v.add_child(btns)
+
+
+func open_tv() -> void:
+	tv_open = true
+	tv_root.visible = true
+	refresh_tv()
+
+
+func close_tv() -> void:
+	tv_open = false
+	tv_root.visible = false
+
+
+func refresh_tv() -> void:
+	for c in tv_list.get_children():
+		tv_list.remove_child(c)
+		c.queue_free()
+	for sp in ["skitter", "brute", "glimmer", "stalker"]:
+		var d: Dictionary = Specimen.SPECIES[sp]
+		var bounty := "no bounty" if int(d.value) == 0 else "$%d" % int(d.value)
+		var b := Button.new()
+		b.text = "%s    %s    %s" % [String(d.label).to_upper(), bounty, "" if game.seen.has(sp) else "(file locked)"]
+		b.custom_minimum_size = Vector2(0, 42)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.button_pressed = sp == tv_sel
+		b.pressed.connect(func():
+			tv_sel = sp
+			refresh_tv())
+		tv_list.add_child(b)
+	tv_detail.text = tv_details(tv_sel, game.seen.has(tv_sel))
+
+
+## What the TV says about a species. Locked until the crew has made contact with one.
+static func tv_details(sp: String, unlocked: bool) -> String:
+	var d: Dictionary = Specimen.SPECIES[sp]
+	var name := String(d.label).to_upper()
+	if not unlocked:
+		return "%s: FILE LOCKED\n\nYou have to come into contact with one first: stun it, grab it, or get hit by it." % name
+	var temper: Dictionary = Specimen.TEMPERS[d.temper]
+	var out := "%s   %s\n%s\n\nTemper: %s. %s\nSpeed %.1f m/s   Weight %d kg   Stun lasts %.0f s" % [
+		name, "no bounty" if int(d.value) == 0 else "bounty $%d" % int(d.value), Specimen.INFO[sp].blurb, temper.name, temper.hint,
+		float(d.speed), int(d.mass), float(d.stun)]
+	if not bool(d.get("hostile", false)):
+		out += "\nHolders needed while it is awake: %d" % ceili(float(d.struggle) / Specimen.HOLD_FORCE)
+	return out
 
 
 func _build_shop() -> void:
@@ -189,12 +406,7 @@ func _build_pause() -> void:
 	v.add_child(menu_note)
 	var defs := [
 		["resume", "Resume", func(): game.close_menu()],
-		["day", "Restart this day", func():
-			game.close_menu()
-			game.request_restart_day.rpc_id(1)],
-		["run", "Start a new run (day 1)", func():
-			game.close_menu()
-			game.request_new_run.rpc_id(1)],
+		["title", "Main menu", func(): game.return_to_title()],
 		["quit", "Quit game", func(): get_tree().quit()],
 	]
 	for d in defs:
@@ -215,10 +427,8 @@ func open_menu() -> void:
 	menu_open = true
 	menu_root.visible = true
 	var host: bool = game.multiplayer.is_server()
-	menu_note.text = "Day %d of %d  ·  bank $%d.\nRestarting the day puts the bank and upgrades back to how they were at dawn." % [game.day, Game.DAYS, game.credits] \
-		if host else "Only the host can restart the day or the run."
-	menu_btns.day.disabled = not host or game.phase == Game.Phase.SUMMARY or game.phase == Game.Phase.WON or game.phase == Game.Phase.DINNER
-	menu_btns.run.disabled = not host
+	menu_note.text = "Day %d of %d  ·  bank $%d.\nMain menu ends this run%s. The whole opening plays again the next time you host." % [
+		game.day, Game.DAYS, game.credits, " for everyone" if host else " for you (the crew keeps playing)"]
 
 
 func close_menu() -> void:
@@ -381,7 +591,7 @@ func _build_menu() -> Control:
 	title.add_theme_font_size_override("font_size", 48)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Prototype 1: capture & haul  ·  build 16"
+	sub.text = "Prototype 1: capture & haul  ·  build 17"
 	v.add_child(sub)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -461,11 +671,15 @@ func run_changed(msg: String) -> void:
 			refresh_shop()
 	if elevator_open:
 		refresh_elevator()
+	if tv_open:
+		refresh_tv()
 
 
 func _top_text() -> String:
 	var g := game
 	if g.phase == Game.Phase.DINNER:
+		if Level.restaurant.broadcast_active():
+			return "EMERGENCY BROADCAST"
 		return "DINNER ON THE ROOF\nThe day hasn't started yet."
 	var clock := ""
 	match g.phase:
@@ -482,7 +696,7 @@ func _top_text() -> String:
 
 func _banner_text() -> String:
 	var g := game
-	var host_hint := "Host: press R for a new run" if g.multiplayer.is_server() else "Waiting for the host to start a new run"
+	var host_hint := "Press Esc, then Main menu, to start over"
 	match g.phase:
 		Game.Phase.BRIEFING:
 			if g.phase_t > Game.BRIEFING_SECONDS:
@@ -509,6 +723,7 @@ func _process(delta: float) -> void:
 	cross_lbl.modulate = Color(0.5, 0.8, 1.0) if zap_t > 0.0 else Color.WHITE
 	if not game_ui.visible or game == null:
 		return
+	_refresh_broadcast()
 	top_lbl.text = _top_text()
 	var low_clock: bool = game.phase == Game.Phase.PLAYING and game.time_left < 30.0
 	top_lbl.modulate = Color(1.0, 0.55, 0.5) if low_clock else Color.WHITE
@@ -526,10 +741,12 @@ func _process(delta: float) -> void:
 	var bar := "#".repeat(p.charges) + "-".repeat(maxi(0, p.max_charges() - p.charges))
 	var where := Level.floor_of(p.global_position.y)
 	var recharge := "  (recharging)" if where == 0 and p.charges < p.max_charges() else ""
-	var store_hint := "\nPress B to open the store" if where == 0 and not shop_open and Level.restaurant.radio_near(p.global_position) else ""
-	if game.phase == Game.Phase.DINNER and not game.cutscene:
-		store_hint = "\nPress E to sit down with your wife and begin the evening" if Level.restaurant.near_wife(p.global_position) \
+	var store_hint := "\nPress B or E to use the TV (alien list and store)" if where == 0 and not shop_open and not tv_open and Level.restaurant.tv_near(p.global_position) else ""
+	if game.phase == Game.Phase.DINNER and not game.cutscene and not game.sitting and not Level.restaurant.broadcast_active():
+		store_hint = "\nPress E to sit down with your wife" if Level.restaurant.near_wife(p.global_position) \
 			else "\nYour wife is waiting at the table with the white tablecloth"
+	elif game.sitting:
+		store_hint = ""
 	if game.cab_of(p.global_position) >= 0 and not elevator_open:
 		store_hint += "\nPress E to use the elevator"
 	var zdest := Level.zip_dest(p.global_position)

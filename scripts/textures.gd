@@ -317,6 +317,24 @@ static func wood() -> Array:
 	return _tex.wood
 
 
+## Brushed stainless steel: fine horizontal streaks, a little lighter and darker row by row.
+static func steel() -> Array:
+	if _tex.has("steel"):
+		return _tex.steel
+	var fine := _noise(36, 0.35, 2)
+	var rgb := _blank_rgb()
+	var h := _blank_l8()
+	for y in SIZE:
+		var row := fposmod(sin(float(y) * 78.233) * 43758.5453, 1.0)
+		for x in SIZE:
+			var i := y * SIZE + x
+			var v := 0.7 + 0.2 * row + 0.05 * _f(fine[i])
+			_put(rgb, i, Color(v, v * 1.01, v * 1.03))
+			h[i] = int(clampf(0.5 + 0.3 * row, 0.0, 1.0) * 255.0)
+	_tex.steel = [_rgb(rgb), _normal_from(h, 0.6)]
+	return _tex.steel
+
+
 ## Leaves and grass: a mottled green.
 static func leaf() -> Array:
 	if _tex.has("leaf"):
@@ -389,6 +407,8 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 			m = _std(wood(), true, 2.0, c, 0.65)
 		"leaf":
 			m = _std(leaf(), true, 1.2, c, 0.85)
+		"steel":
+			m = _std(steel(), true, 2.0, c, 0.3, 0.85)
 		"glass":
 			var gm := StandardMaterial3D.new()
 			gm.albedo_color = Color(0.05, 0.07, 0.1)

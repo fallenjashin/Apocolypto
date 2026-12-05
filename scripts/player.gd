@@ -163,25 +163,36 @@ func get_hold_point() -> Vector3:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_multiplayer_authority() or not game.in_game:
 		return
-	if game.cutscene and not event.is_action_pressed("menu"):
-		return   # the opening walk is playing: the camera is not yours yet
+	if game.cutscene:
+		return   # the opening walk is playing (Esc or Space skip it, see Opening): the camera is not yours yet
+	if game.sitting and event is InputEventMouseMotion:
+		return   # seated: the camera is fixed on the table
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		rotate_y(-mm.relative.x * MOUSE_SENS)
 		head.rotation.x = clampf(head.rotation.x - mm.relative.y * MOUSE_SENS, -1.45, 1.45)
+	elif event.is_action_pressed("jump") and game.sitting and Level.restaurant.broadcast_active():
+		game.request_skip_broadcast.rpc_id(1)
 	elif event.is_action_pressed("menu"):
-		if game.hud.shop_open:
+		if game.hud.table_menu_open:
+			game.stand_up()
+		elif game.hud.tv_open:
+			game.close_tv()
+		elif game.hud.shop_open:
 			game.close_shop()
 		elif game.hud.elevator_open:
 			game.close_elevator()
 		else:
 			game.toggle_menu()
 	elif event.is_action_pressed("shop"):
-		game.toggle_shop()
+		if game.hud.shop_open:
+			game.close_shop()
+		else:
+			game.toggle_tv()
 	elif event.is_action_pressed("interact"):
 		game.toggle_elevator()
 	elif event.is_action_pressed("prod"):
-		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open:
+		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open or game.hud.tv_open or game.hud.table_menu_open:
 			return   # clicking the world shouldn't close a panel by accident
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			game.capture_mouse()
@@ -195,6 +206,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if zipping:
 		_zip_step(delta)
+		return
+	if game.sitting:
+		velocity = Vector3.ZERO
+		global_position = Restaurant.seat_pos(0, 0)   # seated: you don't move until you stand up
 		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
