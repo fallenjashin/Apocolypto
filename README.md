@@ -214,6 +214,14 @@ The mazes are gone. Every floor is now laid out like a real building.
 - In the dark a Stalker only finds you within 8 m, or 30 m if your flashlight is on. Cutting the power is a way to lose a Stalker, but you have to work by flashlight, and the battery is short.
 - Why: you asked for real places you can interact with. Doors and breakers are things every real building has, and they give the crew choices during a chase.
 
+## Carts and gurneys (build 23)
+- Every floor you open parks two carts in the hallway outside its elevator: mail carts in the office tower, gurneys in the hospital, shopping carts in the mall and supply carts in the amusement park. At most 4 carts exist at once; they all go away when the day ends.
+- **Hold right click** on a cart to push it. It rolls along the floor and is never lifted.
+- Drop a **stunned** specimen within about 1.3 m of a cart and it gets strapped on, two at most. Strapped down, its stun wears off at half speed. Grab it to take it off. If it wakes up, it climbs off (a Glimmer then starts its fuse as usual).
+- Pushing a loaded cart is much faster than carrying: a Brute on a cart slows you to about half speed, against a third of your speed carrying it.
+- Wheel the cart into the elevator, up to the roof and into the pen: whatever is strapped on is sold, and the cart stays for the next trip. The prod passes straight past carts.
+- Why: you asked for real places you can use during play. Hospitals have gurneys and malls have carts, and hauling is the heart of the game, so this gives the crew a way to plan a big haul instead of one specimen per trip.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

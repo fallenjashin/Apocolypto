@@ -26,6 +26,7 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const CARTS_MAX := 4             # carts in the world at once (each floor you open parks two by its elevator)
 const ROOM_DOOR_REACH := 2.0     # how close you stand to a room door to open or close it with E
 const ROOM_DOOR_CLEAR := 0.9     # a door won't close on anything closer than this to its middle
 const ROOM_DOOR_FORCE := 3.0     # a hunter pounding on a closed room door this long smashes it open
@@ -261,7 +262,7 @@ func roof_spawn(id: int) -> Vector3:
 
 func _spawn_specimen_node(data: Variant) -> Node:
 	var s := Specimen.new()
-	s.setup(data[0], data[1], data[2], self)
+	s.setup(data[0], data[1], data[2], self, int(data[3]) if data.size() > 3 else 0)
 	return s
 
 
@@ -515,6 +516,27 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 	for sp in counts:
 		for i in counts[sp]:
 			spawn_specimen(sp, 12.0, avoid)
+	_spawn_carts(idx)
+
+
+## Server only: two carts parked in the hallway outside the elevator, in the building's
+## own style. Carts brought up to the roof stay there until the day ends, so this stops
+## at CARTS_MAX in all.
+func _spawn_carts(idx: int) -> void:
+	for row in [1, 2]:
+		if carts().size() >= CARTS_MAX:
+			return
+		next_spec_id += 1
+		var at := Floors.cell_center(Vector2i(0, row), Floors.EXP_Y + 0.5)
+		specimen_spawner.spawn(["S%d" % next_spec_id, "cart", at, Floors.site_of(idx)])
+
+
+func carts() -> Array[Specimen]:
+	var out: Array[Specimen] = []
+	for s in specimens():
+		if s.is_cart:
+			out.append(s)
+	return out
 
 
 ## Server only: closes the floor. Anything still down there is lost, like loot left behind.
@@ -860,6 +882,8 @@ func carry_speed_factor(id: int) -> float:
 	if s == null:
 		return 1.0
 	var m: float = s.spec.mass
+	if s.is_cart:
+		m = Specimen.CART_EMPTY_KG + s.load_kg * Specimen.CART_LOAD_SHARE
 	return clampf(1.0 / (1.0 + m / (35.0 * s.held_by.size() * Shop.carry_strength(upgrades))), 0.35, 1.0)
 
 
@@ -876,7 +900,7 @@ func request_stun(spec_name: String) -> void:
 		return
 	var s := specimens_root.get_node_or_null(spec_name) as Specimen
 	var p := get_player(_sender())
-	if s == null or p == null or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
+	if s == null or p == null or s.is_cart or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
 		return
 	s.stun_left = float(s.spec.stun) * Shop.stun_mult(upgrades)
 	s.on_stunned(p.peer_id)
@@ -902,7 +926,8 @@ func request_grab(spec_name: String, on: bool) -> void:
 			var h := s.held_by
 			h.append(id)
 			s.held_by = h
-		_discover(s.species)
+		if not s.is_cart:
+			_discover(s.species)
 	else:
 		_remove_holder(s, id)
 
@@ -1653,11 +1678,11 @@ func _physics_process(delta: float) -> void:
 	for s in specimens():
 		var hostile := bool(s.spec.get("hostile", false))
 		var pen := Level.pen_site(s.global_position)
-		if pen >= 0 and not hostile:
+		if pen >= 0 and not hostile and not s.is_cart:
 			if not run_over:
 				_deliver(s, pen)
 		elif Level.fell_out(s.global_position.y):
-			if not hostile:
+			if not hostile and not s.is_cart:
 				respawn_queue.append([2.0, s.species])
 			s.queue_free()
 	for entry in respawn_queue:
@@ -1917,10 +1942,16 @@ func _selftest() -> void:
 	var counts := {}
 	var on_floor := true
 	for s in specimens():
+		if s.is_cart:
+			continue
 		counts[s.species] = counts.get(s.species, 0) + 1
 		if absf(s.global_position.y - (Floors.EXP_Y + 1.0)) > 1.5:
 			on_floor = false
 	_check(counts == Floors.counts(0), "the floor is stocked with its mix %s" % str(counts))
+	var near_cab := carts().size() == 2
+	for c in carts():
+		near_cab = near_cab and c.global_position.distance_to(floor_info.cab.zone_c) < 16.0 and c.spec.label == "Mail cart"
+	_check(near_cab, "two mail carts wait in the hallway by the office tower's elevator")
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
 	for sp in specimens_root.get_children():   # (including ones freed this frame, which still have bodies)
@@ -2013,7 +2044,7 @@ func _selftest() -> void:
 		"loot standing in the stairwell comes along")
 	var crowded := false
 	for sp in specimens():
-		if not came_along.has(sp) and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
+		if not came_along.has(sp) and not sp.is_cart and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
 			crowded = true
 	_check(not crowded, "no specimens are waiting right at the bottom of the stairs")
 	request_stairs.rpc_id(1, -1)
@@ -2107,6 +2138,96 @@ func _selftest() -> void:
 	request_breaker.rpc_id(1)
 	_update_light()
 	_check(power and (floor_info.lights[0] as OmniLight3D).visible and hunt_range_for(p) == Specimen.HUNT_RANGE, "E again brings the lights back")
+	print("Carts:")
+	for c in carts():
+		c.free()
+	_spawn_carts(active_floor)
+	await get_tree().physics_frame
+	var cart := carts()[0]
+	for c in carts():   # the one further down the hallway, so the other cart isn't in its way
+		if c.global_position.z > cart.global_position.z:
+			cart = c
+	for i in 20:
+		await get_tree().physics_frame
+	var rest_y := cart.global_position.y
+	_check(absf(rest_y - (Floors.EXP_Y + Specimen.CART_SIZE.y / 2)) < 0.1, "a cart rests on its wheels on the floor")
+	_check(carry_speed_factor(1) == 1.0 and Specimen.CART_EMPTY_KG < float(Specimen.SPECIES.skitter.mass), "an empty cart is lighter to push than a Skitter is to carry")
+	p.global_position = Vector3(cart.global_position.x, Floors.EXP_Y + 0.05, cart.global_position.z - 1.6)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI   # facing +Z, down the hallway
+	p.head.rotation.x = 0.0
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(cart.name), true)
+	_check(cart.held_by.size() == 1 and held_spec_of(1) == cart, "right click grabs the cart's push bar")
+	var start_z := cart.global_position.z
+	for i in 40:
+		p.global_position.z += 0.06
+		await get_tree().physics_frame
+	_check(cart.global_position.z - start_z > 1.6 and absf(cart.global_position.y - rest_y) < 0.1,
+		"walking pushes it along the floor; it is never lifted (moved %.1f m)" % (cart.global_position.z - start_z))
+	request_grab.rpc_id(1, String(cart.name), false)
+	var cargo1 := specimen_spawner.spawn(["RC1", "brute", cart.global_position + Vector3(0.9, 0.4, 0)]) as Specimen
+	cargo1.stun_left = 6.0
+	for i in 4:
+		await get_tree().physics_frame
+	_check(cargo1.riding == cart and cart.load_n == 1 and cargo1.freeze, "a stunned Brute left beside it gets strapped on")
+	var stun_before := cargo1.stun_left
+	await _wait(1.0)
+	_check(stun_before - cargo1.stun_left < 0.75 and cargo1.riding == cart, "strapped down, its stun wears off at half speed")
+	p.global_position = Vector3(cart.global_position.x, Floors.EXP_Y + 0.05, cart.global_position.z - 1.6)
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(cart.name), true)
+	var with_brute := carry_speed_factor(1)
+	var brute_alone := clampf(1.0 / (1.0 + float(Specimen.SPECIES.brute.mass) / (35.0 * Shop.carry_strength(upgrades))), 0.35, 1.0)
+	_check(with_brute > brute_alone + 0.1, "pushing a Brute on a cart is much faster than carrying it (%.2f vs %.2f)" % [with_brute, brute_alone])
+	start_z = cart.global_position.z
+	for i in 30:
+		p.global_position.z += 0.06
+		await get_tree().physics_frame
+	var rel := cargo1.global_position - cart.global_position
+	_check(cart.global_position.z - start_z > 1.0 and Vector2(rel.x, rel.z).length() < 0.5 and rel.y > 0.0,
+		"the Brute rides along on top (cart moved %.1f m, Brute %.2f m off centre)" % [cart.global_position.z - start_z, Vector2(rel.x, rel.z).length()])
+	request_grab.rpc_id(1, String(cart.name), false)
+	var light := specimen_spawner.spawn(["RC2", "skitter", cart.global_position + Vector3(-0.8, 0.4, 0)]) as Specimen
+	var extra := specimen_spawner.spawn(["RC3", "skitter", cart.global_position + Vector3(0.0, 0.4, -1.2)]) as Specimen
+	light.stun_left = 6.0
+	extra.stun_left = 6.0
+	for i in 4:
+		await get_tree().physics_frame
+	_check(light.riding == cart and cart.load_n == Specimen.CART_MAX and extra.riding == null, "it takes two; a third stays on the floor")
+	request_stun.rpc_id(1, String(cart.name))
+	_check(cart.stun_left == 0.0, "the prod does nothing to a cart")
+	request_grab.rpc_id(1, String(light.name), true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(light.riding == null and not light.freeze and cart.load_n == 1, "grabbing a strapped specimen takes it off the cart")
+	request_grab.rpc_id(1, String(light.name), false)
+	cargo1.stun_left = 0.01
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(cargo1.riding == null and not cargo1.freeze, "a strapped specimen that wakes up gets off")
+	cargo1.stun_left = 6.0
+	for i in 3:
+		await get_tree().physics_frame
+	var bank0 := credits
+	var earned0 := earned_today
+	var deliv0 := delivered
+	var queue0 := respawn_queue.duplicate(true)
+	cart.global_position = Vector3(9.5, 0.6, 9.5)
+	await _wait(0.3)
+	_check(credits > bank0 and (not is_instance_valid(cargo1) or cargo1.is_queued_for_deletion()) and is_instance_valid(cart) and not cart.is_queued_for_deletion(),
+		"wheel it into the pen: the cargo is sold, the cart stays")
+	credits = bank0
+	earned_today = earned0
+	delivered = deliv0
+	respawn_queue = queue0
+	for sp in [light, extra, cart]:
+		if is_instance_valid(sp):
+			sp.free()
+	var looks_ok := true
+	for site in Specimen.CARTS.size():
+		looks_ok = looks_ok and String(Specimen.CARTS[site].label) != ""
+	_check(looks_ok and Specimen.CARTS[1].label == "Gurney" and Specimen.CARTS[2].label == "Shopping cart", "the hospital has gurneys and the mall has shopping carts")
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)
@@ -3053,6 +3174,9 @@ func _shot_floors() -> void:
 	for site in Level.SITES.size():
 		var f: int = Floors.site_floors(site)[0]
 		_build_floor(f, 4242 + f)
+		for c in carts():
+			c.free()
+		_spawn_carts(f)   # parked down the hallway in the first view
 		var plan: Dictionary = floor_info.maze
 		var views: Array = [[Floors.cell_center(Vector2i(0, 0)), Vector3(0, 0, 1)]]
 		var shown := {}

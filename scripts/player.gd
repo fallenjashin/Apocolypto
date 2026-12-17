@@ -296,7 +296,7 @@ func try_prod() -> void:
 	charges -= 1
 	prod_cd = PROD_COOLDOWN
 	game.hud.zap()
-	var t := look_target(PROD_RANGE)
+	var t := look_target(PROD_RANGE, false)
 	if t:
 		game.request_stun.rpc_id(1, String(t.name))
 
@@ -317,17 +317,24 @@ func release() -> void:
 
 
 ## What the crosshair is on: a raycast, plus a small cone of aim assist.
-func look_target(reach: float) -> Specimen:
+## carts_too = false skips carts (the prod aims past them).
+func look_target(reach: float, carts_too := true) -> Specimen:
 	var from := cam.global_position
 	var fwd := -cam.global_basis.z
 	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * reach)
-	q.exclude = [get_rid()]
+	var skip: Array[RID] = [get_rid()]
+	if not carts_too:
+		for c in game.carts():
+			skip.append(c.get_rid())
+	q.exclude = skip
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty() and hit.collider is Specimen:
 		return hit.collider
 	var best: Specimen = null
 	var best_ang := deg_to_rad(AIM_ASSIST_DEG)
 	for s in game.specimens():
+		if s.is_cart and not carts_too:
+			continue
 		var to := s.global_position - from
 		if to.length() > reach + 0.5:
 			continue

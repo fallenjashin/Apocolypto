@@ -788,6 +788,10 @@ func _process(delta: float) -> void:
 	var torch_line := "\nFlashlight [%s%s] %s" % ["#".repeat(lit), ".".repeat(10 - lit), "ON" if p.torch_on else "F to switch on"]
 	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, torch_line, store_hint]
 	var held := game.held_spec_of(p.peer_id)
+	if held and held.is_cart:
+		target_lbl.text = "Pushing the %s (%s). Wheel it into the elevator, then into the pen on the roof." % [
+			held.spec.label, "empty" if held.load_n == 0 else "%d strapped on" % held.load_n]
+		return
 	if held:
 		var n := held.held_by.size()
 		var state := ""
@@ -803,6 +807,9 @@ func _process(delta: float) -> void:
 	var t := p.look_target(Player.GRAB_RANGE + 1.0)
 	if t == null:
 		target_lbl.text = ""
+	elif t.is_cart:
+		target_lbl.text = "%s  %s\n%s" % [t.spec.label.to_upper(), "empty" if t.load_n == 0 else "%d of %d strapped on" % [t.load_n, Specimen.CART_MAX],
+			Specimen.TEMPERS.cart.hint]
 	elif bool(t.spec.get("hostile", false)):
 		if t.is_stunned():
 			target_lbl.text = "STALKER  STUNNED %.1fs. Get away or get to the elevator!" % t.stun_left

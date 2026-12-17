@@ -16,13 +16,30 @@ const SPECIES := {
 	# Not loot: a hunter that stalks the crew. It can be stunned but never captured or sold.
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
+	# Not alive: a wheeled cart the crew pushes. Stunned specimens left beside it get strapped on.
+	"cart": {"label": "Cart", "color": Color(0.6, 0.62, 0.66), "size": 0.8, "mass": 20.0,
+		"speed": 0.0, "stun": 0.0, "struggle": 0.0, "value": 0, "temper": "cart", "cart": true},
 }
+## The cart each site leaves near its elevator: what it's called and its colour.
+const CARTS := [
+	{"label": "Mail cart", "color": Color(0.35, 0.45, 0.7)},
+	{"label": "Gurney", "color": Color(0.85, 0.9, 0.92)},
+	{"label": "Shopping cart", "color": Color(0.8, 0.2, 0.2)},
+	{"label": "Supply cart", "color": Color(0.95, 0.75, 0.2)},
+]
+const CART_SIZE := Vector3(0.8, 0.7, 0.8)   # its collision box (the frame drawn on it is a little longer)
+const CART_MAX := 2            # specimens strapped on at once
+const CART_LOAD_DIST := 1.3    # a stunned, unheld specimen this close (side to side) gets strapped on
+const CART_STUN_RATE := 0.5    # strapped down, a stun wears off at half speed
+const CART_EMPTY_KG := 6.0     # how heavy an empty cart feels to push (see Game.carry_speed_factor)
+const CART_LOAD_SHARE := 0.35  # ...and how much of its load's weight you feel
 ## One line for the broadcast and the TV. The details on the TV are built from SPECIES and TEMPERS.
 const INFO := {
 	"skitter": {"blurb": "small, fast and jumpy"},
 	"brute": {"blurb": "huge, slow and territorial"},
 	"glimmer": {"blurb": "rare, blinks away, unstable"},
 	"stalker": {"blurb": "a hunter. Can't be captured"},
+	"cart": {"blurb": "push it; it carries two stunned specimens"},
 }
 ## Each species has a temper: a rule that changes what the crew has to do.
 ## "hint" is shown on the crosshair readout so players can learn it.
@@ -31,6 +48,7 @@ const TEMPERS := {
 	"territorial": {"name": "TERRITORIAL", "hint": "Ignores you until stunned, then hunts whoever stunned it."},
 	"hunter": {"name": "HUNTER", "hint": "Hunts the crew and hits hard. A prod stuns it for 4 s. It can't be captured."},
 	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
+	"cart": {"name": "CART", "hint": "Hold right click to push. Drop a stunned specimen beside it to strap it on (two at most)."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
 const STALK_REACH := 1.8
@@ -85,12 +103,23 @@ var wander_t := 0.0
 var pivot: Node3D
 var body_mat: StandardMaterial3D
 var tag: Label3D
+var is_cart := false
+var riding: Specimen = null        # server: the cart this specimen is strapped to
+var riders: Array[Specimen] = []   # server, carts only: what is strapped on
+var load_kg := 0.0                 # synced, carts only: the weight strapped on
+var load_n := 0                    # synced, carts only: how many are strapped on
 
 
-func setup(n: String, sp: String, pos: Vector3, g: Game) -> void:
+func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 	name = n
 	species = sp
 	spec = SPECIES[sp]
+	is_cart = bool(spec.get("cart", false))
+	if is_cart:
+		spec = spec.duplicate()
+		var c: Dictionary = CARTS[clampi(look, 0, CARTS.size() - 1)]
+		spec.label = c.label
+		spec.color = c.color
 	game = g
 	position = pos
 	net_pos = pos
@@ -101,11 +130,40 @@ func setup(n: String, sp: String, pos: Vector3, g: Game) -> void:
 	var size: float = spec.size
 	var cs := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = Vector3.ONE * size
+	sh.size = CART_SIZE if is_cart else Vector3.ONE * size
 	cs.shape = sh
 	add_child(cs)
 	pivot = Node3D.new()
 	add_child(pivot)
+	if is_cart:
+		_build_cart(look)
+	else:
+		_build_creature(size)
+	tag = Label3D.new()
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.position.y = (CART_SIZE.y if is_cart else size) * 0.5 + 0.45
+	tag.font_size = 36
+	tag.pixel_size = 0.005
+	tag.outline_size = 8
+	add_child(tag)
+	var sync := MultiplayerSynchronizer.new()
+	sync.name = "Sync"
+	var cfg := SceneReplicationConfig.new()
+	var props := [NodePath(".:net_pos"), NodePath(".:net_yaw"), NodePath(".:stun_left"), NodePath(".:held_by"), NodePath(".:mood"), NodePath(".:fuse_t")]
+	if is_cart:
+		props = [NodePath(".:net_pos"), NodePath(".:net_yaw"), NodePath(".:held_by"), NodePath(".:load_kg"), NodePath(".:load_n")]
+	for path in props:
+		cfg.add_property(path)
+		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+	sync.replication_config = cfg
+	add_child(sync)
+	if is_cart:
+		linear_damp = 1.5   # rolls, but stops soon after you let go
+		physics_material_override = PhysicsMaterial.new()
+		physics_material_override.friction = 0.05   # wheels, not a box dragged along the floor
+
+
+func _build_creature(size: float) -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3.ONE * size
@@ -125,21 +183,44 @@ func setup(n: String, sp: String, pos: Vector3, g: Game) -> void:
 		eye.mesh = em
 		eye.position = Vector3(side * size * 0.22, size * 0.15, -size * 0.5 - 0.01)
 		pivot.add_child(eye)
-	tag = Label3D.new()
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position.y = size * 0.5 + 0.45
-	tag.font_size = 36
-	tag.pixel_size = 0.005
-	tag.outline_size = 8
-	add_child(tag)
-	var sync := MultiplayerSynchronizer.new()
-	sync.name = "Sync"
-	var cfg := SceneReplicationConfig.new()
-	for path in [NodePath(".:net_pos"), NodePath(".:net_yaw"), NodePath(".:stun_left"), NodePath(".:held_by"), NodePath(".:mood"), NodePath(".:fuse_t")]:
-		cfg.add_property(path)
-		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
-	sync.replication_config = cfg
-	add_child(sync)
+
+
+## A low wheeled cart: a deck, four wheels and a push bar. A gurney gets a mattress,
+## the others a wire basket. The pivot's -Z is the front, the push bar is at +Z.
+func _build_cart(look: int) -> void:
+	body_mat = StandardMaterial3D.new()
+	body_mat.albedo_color = spec.color
+	body_mat.metallic = 0.4
+	body_mat.roughness = 0.5
+	var h := CART_SIZE.y
+	var top := -h / 2 + 0.62
+	_cart_box(Vector3(0, top, 0), Vector3(0.74, 0.06, 1.15), body_mat)
+	var dark := Level.mat(Color(0.12, 0.12, 0.13))
+	var steel := Level.mat(Color(0.7, 0.72, 0.75))
+	for x in [-0.32, 0.32]:
+		for z in [-0.5, 0.5]:
+			_cart_box(Vector3(x, (top - h / 2) / 2 + 0.05, z), Vector3(0.04, top + h / 2 - 0.12, 0.04), steel)
+			_cart_box(Vector3(x, -h / 2 + 0.07, z), Vector3(0.05, 0.14, 0.14), dark)
+	_cart_box(Vector3(0, top + 0.35, 0.6), Vector3(0.7, 0.04, 0.04), steel)   # the push bar
+	for x in [-0.33, 0.33]:
+		_cart_box(Vector3(x, top + 0.18, 0.6), Vector3(0.04, 0.36, 0.04), steel)
+	if look == 1:
+		_cart_box(Vector3(0, top + 0.07, -0.05), Vector3(0.66, 0.08, 1.0), Level.mat(Color(0.3, 0.6, 0.65)))
+	else:
+		var wire := Level.mat((spec.color as Color).darkened(0.25))
+		for x in [-0.36, 0.36]:
+			_cart_box(Vector3(x, top + 0.14, 0), Vector3(0.02, 0.24, 1.1), wire)
+		_cart_box(Vector3(0, top + 0.14, -0.56), Vector3(0.72, 0.24, 0.02), wire)
+
+
+func _cart_box(at: Vector3, size: Vector3, m: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = m
+	mi.mesh = bm
+	mi.position = at
+	pivot.add_child(mi)
 
 
 func _ready() -> void:
@@ -200,6 +281,15 @@ static func shy_frozen(lights: int) -> bool:
 
 
 func _server_tick(delta: float) -> void:
+	if is_cart:
+		_cart_tick(delta)
+		return
+	if riding != null:
+		if is_instance_valid(riding) and not riding.is_queued_for_deletion() and held_by.is_empty() and stun_left > delta:
+			stun_left -= delta * CART_STUN_RATE   # strapped down: the cart keeps it in place
+			mood = 0
+			return
+		unstrap()
 	var was_stunned := stun_left > 0.0
 	stun_left = maxf(0.0, stun_left - delta)
 	if bool(spec.get("volatile", false)):
@@ -210,18 +300,7 @@ func _server_tick(delta: float) -> void:
 			if fuse_t <= 0.0:
 				_explode()
 				return
-	var holders: Array = []
-	var kept := PackedInt32Array()
-	for id in held_by:
-		var p := game.get_player(id)
-		if p == null or game.is_dead(id):
-			continue
-		if global_position.distance_to(p.get_hold_point()) > BREAK_DIST:
-			continue  # slipped out of this holder's hands
-		kept.append(id)
-		holders.append(p)
-	if kept != held_by:
-		held_by = kept
+	var holders := _live_holders()
 	if holders.size() > 0:
 		var damping := 2.0 * sqrt(SPRING_K * mass) * 0.8 / holders.size()
 		for p in holders:
@@ -244,6 +323,89 @@ func _server_tick(delta: float) -> void:
 	if is_stunned() or held_by.size() > 0:
 		mood = 0
 		blink_t = 0.0
+
+
+## Drops holders who died, left or lost their grip, and returns the ones still holding on.
+func _live_holders() -> Array[Player]:
+	var holders: Array[Player] = []
+	var kept := PackedInt32Array()
+	for id in held_by:
+		var p := game.get_player(id)
+		if p == null or game.is_dead(id):
+			continue
+		if global_position.distance_to(p.get_hold_point()) > BREAK_DIST:
+			continue  # slipped out of this holder's hands
+		kept.append(id)
+		holders.append(p)
+	if kept != held_by:
+		held_by = kept
+	return holders
+
+
+## Carts: pushed along the floor by whoever holds them (never lifted), and they strap on
+## any stunned specimen that is left right beside them.
+func _cart_tick(delta: float) -> void:
+	var holders := _live_holders()
+	if holders.size() > 0:
+		var damping := 2.0 * sqrt(SPRING_K * mass) * 0.8 / holders.size()
+		for p in holders:
+			var f: Vector3 = (p.get_hold_point() - global_position) * SPRING_K - linear_velocity * damping
+			f.y = 0.0   # it rolls: nobody lifts it
+			apply_central_force(f.limit_length(HOLD_FORCE))
+	var v := linear_velocity
+	v.y = 0.0
+	if v.length() > 0.4:
+		yaw = lerp_angle(yaw, atan2(-v.x, -v.z), minf(1.0, 5.0 * delta))   # front first, push bar behind
+	var kept: Array[Specimen] = []
+	for s in riders:
+		if is_instance_valid(s) and not s.is_queued_for_deletion() and s.riding == self:
+			kept.append(s)
+	riders = kept
+	if riders.size() < CART_MAX:
+		for s in game.specimens():
+			if riders.size() >= CART_MAX:
+				break
+			if can_strap(s):
+				strap(s)
+	var kg := 0.0
+	for i in riders.size():
+		var s := riders[i]
+		var along := 0.0 if riders.size() == 1 else (float(i) - 0.5) * 0.55
+		var off := Vector3(sin(yaw), 0, cos(yaw)) * along
+		s.global_position = global_position + off + Vector3(0, CART_SIZE.y / 2 + float(s.spec.size) / 2 + 0.02, 0)
+		s.yaw = yaw
+		kg += float(s.spec.mass)
+	load_kg = kg
+	load_n = riders.size()
+
+
+func can_strap(s: Specimen) -> bool:
+	if s == self or s.is_cart or s.riding != null or not s.is_stunned() or not s.held_by.is_empty():
+		return false
+	if bool(s.spec.get("hostile", false)):
+		return false
+	var d := s.global_position - global_position
+	return Vector2(d.x, d.z).length() <= CART_LOAD_DIST and absf(d.y) < 1.5
+
+
+func strap(s: Specimen) -> void:
+	s.riding = self
+	riders.append(s)
+	add_collision_exception_with(s)
+	s.linear_velocity = Vector3.ZERO
+	s.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	s.freeze = true
+
+
+## Server only: frees this specimen from its cart (it woke up, someone grabbed it, or the cart is gone).
+func unstrap() -> void:
+	if is_instance_valid(riding):
+		riding.riders.erase(self)
+		riding.remove_collision_exception_with(self)
+	riding = null
+	freeze = false
+	linear_velocity = Vector3.ZERO
+	home = global_position
 
 
 func _ai(delta: float) -> void:
@@ -476,6 +638,10 @@ func blink() -> void:
 
 
 func _update_visual() -> void:
+	if is_cart:
+		var what := "empty" if load_n == 0 else "%d strapped on" % load_n
+		tag.text = "%s\n%s%s" % [spec.label, what, "  [pushed x%d]" % held_by.size() if held_by.size() > 0 else ""]
+		return
 	var status := ""
 	if is_stunned():
 		var flick := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)
