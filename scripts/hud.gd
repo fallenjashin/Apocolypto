@@ -106,7 +106,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -777,7 +777,9 @@ func _process(delta: float) -> void:
 		store_hint += "\nPress E to zipline to %s" % z.name
 		if zdest > 0:
 			store_hint += "  (difficulty %d/4, pays x%s, more Stalkers)" % [int(z.level), str(z.pay)]
-	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, store_hint]
+	var lit := roundi(10.0 * p.torch / Player.TORCH_SECONDS)
+	var torch_line := "\nFlashlight [%s%s] %s" % ["#".repeat(lit), ".".repeat(10 - lit), "ON" if p.torch_on else "F to switch on"]
+	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, torch_line, store_hint]
 	var held := game.held_spec_of(p.peer_id)
 	if held:
 		var n := held.held_by.size()

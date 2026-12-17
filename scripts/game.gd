@@ -62,6 +62,7 @@ var doors := [false, false, false, false, false]   # elevator doors closed? See 
 var hp := {}                  # peer id -> health. The host is the truth; others get copies
 var dead := {}                # peer id -> true once killed (until the next day)
 var deaths_today := 0         # host only
+var torch_charge := {}        # host only: peer id -> flashlight battery, counted here so a client can't fake it
 var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
 var new_record := false       # the run that just ended beat best_days
 var run_noted := false        # the end of this run has been counted toward the record
@@ -131,7 +132,7 @@ func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
 func _setup_input() -> void:
 	var keys := {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"jump": KEY_SPACE, "sprint": KEY_SHIFT, "menu": KEY_ESCAPE,
-		"shop": KEY_B, "interact": KEY_E}
+		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -847,6 +848,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	hp.clear()
 	dead.clear()
 	deaths_today = 0
+	torch_charge.clear()
 	door_lock = 0.0
 	door_bash = 0.0
 	stalker_t = 0.0
@@ -1481,6 +1483,7 @@ func _physics_process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	tick_run(delta)
+	_tick_torches(delta)
 	clock_sync_t += delta
 	if clock_sync_t >= 0.5:
 		clock_sync_t = 0.0
@@ -1501,6 +1504,19 @@ func _physics_process(delta: float) -> void:
 		entry[0] -= delta
 	while respawn_queue.size() > 0 and respawn_queue[0][0] <= 0.0:
 		spawn_specimen(respawn_queue.pop_front()[1])
+
+
+## Host only: keeps its own copy of every flashlight battery, fed by the synced on/off switch.
+func _tick_torches(dt: float) -> void:
+	for c in players_root.get_children():
+		var p := c as Player
+		if p:
+			torch_charge[p.peer_id] = Player.step_torch(p.torch_on, torch_charge.get(p.peer_id, Player.TORCH_SECONDS), dt)
+
+
+## Is this player's beam really on? The host only believes the switch while its own count has charge.
+func torch_lit(p: Player) -> bool:
+	return p.torch_on and not is_dead(p.peer_id) and float(torch_charge.get(p.peer_id, Player.TORCH_SECONDS)) > 0.0
 
 
 func _deliver(s: Specimen, site := 0) -> void:
@@ -1560,6 +1576,19 @@ func _autotest_host() -> void:
 		await get_tree().physics_frame
 	print("[host] delivered, credits = %d" % credits)
 	await _wait(1.0)
+	var mate: Player = null
+	for c in players_root.get_children():
+		if c is Player and c.peer_id != 1:
+			mate = c
+	var waited := 0.0
+	while mate != null and not torch_lit(mate) and waited < 4.0:
+		await _wait(0.1)
+		waited += 0.1
+	if mate == null or not torch_lit(mate):
+		print("AUTOTEST HOST: FAIL (the client's flashlight never showed as on here)")
+		get_tree().quit(1)
+		return
+	print("[host] the client's flashlight is on here too (host battery %.1fs)" % torch_charge.get(mate.peer_id, -1.0))
 	credits = 500
 	request_buy.rpc_id(1, "battery")   # the host buys from the roof; the client must see it
 	print("[host] bought a Prod Battery, bank = %d" % credits)
@@ -1607,6 +1636,7 @@ func _autotest_join() -> void:
 		get_tree().quit(1)
 		return
 	print("[join] run state synced: day %d, quota $%d, earned today $%d" % [day, quota(), earned_today])
+	p.toggle_torch()   # the host checks that it sees this flashlight switch on
 	while level_of("battery") < 1:
 		await get_tree().process_frame
 	if credits != 500 - Shop.cost("battery", 0):
@@ -1986,7 +2016,7 @@ func _selftest() -> void:
 	p.rotation = Vector3.ZERO
 	p.head.rotation = Vector3.ZERO
 	_check(Specimen.skittish_radius(1) < Specimen.skittish_radius(2), "Skittish: a lone player can get closer than a group can")
-	_check(not Specimen.shy_frozen(1) and Specimen.shy_frozen(2), "Shy: one watcher isn't enough, two freeze it")
+	_check(not Specimen.shy_frozen(0) and Specimen.shy_frozen(1), "Shy: one flashlight beam freezes it, being looked at doesn't")
 	var skit := specimen_spawner.spawn(["K1", "skitter", Vector3(0, 0.5, 3.0)]) as Specimen
 	await get_tree().physics_frame
 	_check(skit._plan_skittish().x != INF and skit._plan_skittish().z > 0.0, "Skittish: one player at 3m still makes it run (directly away)")
@@ -2017,19 +2047,46 @@ func _selftest() -> void:
 	bru.queue_free()
 	var gl := specimen_spawner.spawn(["K3", "glimmer", Vector3(0, 1.8, -6.0)]) as Specimen
 	await get_tree().physics_frame
-	_check(gl.watchers() == 1, "Shy: a player looking straight at it counts as one watcher")
-	_check(gl._plan_shy().x != INF and gl._plan_shy().length() > 1.0 and gl.mood != 2, "Shy: with one watcher it still runs away (not frozen)")
-	p2 = player_spawner.spawn([2]) as Player
-	p2.global_position = Vector3(1, 0.2, 0)
-	p2.rotation = Vector3.ZERO
-	p2.head.rotation = Vector3.ZERO
-	await get_tree().physics_frame
-	_check(gl.watchers() == 2, "Shy: two players looking at it are two watchers")
-	_check(gl._plan_shy() == Vector3.ZERO and gl.mood == 2, "Shy: two watchers freeze it solid")
-	p.head.rotation.y = PI
-	_check(gl.watchers() == 1 and gl._plan_shy().length() > 1.0, "Shy: one watcher looks away and it runs again")
+	p.torch_on = false
+	_check(gl.lit_by() == 0 and gl._plan_shy().length() > 1.0 and gl.mood != 2, "Shy: staring at it with the flashlight off does nothing, it runs")
+	p.torch = Player.TORCH_SECONDS
+	p.toggle_torch()
+	_check(p.torch_on and gl.lit_by() == 1, "Shy: switch the flashlight on (F) and the beam is on it")
+	_check(gl._plan_shy() == Vector3.ZERO and gl.mood == 2, "Shy: caught in one beam it freezes solid")
+	p.head.rotation.y = 0.5
+	_check(gl.lit_by() == 0 and gl._plan_shy().length() > 1.0, "Shy: swing the beam off it and it runs again")
 	p.head.rotation = Vector3.ZERO
-	p2.queue_free()
+	var screen := StaticBody3D.new()
+	var screen_shape := CollisionShape3D.new()
+	var screen_box := BoxShape3D.new()
+	screen_box.size = Vector3(4, 4, 0.3)
+	screen_shape.shape = screen_box
+	screen.add_child(screen_shape)
+	world_node.add_child(screen)
+	screen.global_position = Vector3(0, 1.5, -3.0)
+	await get_tree().physics_frame
+	_check(gl.lit_by() == 0, "Shy: a wall between the beam and the Glimmer blocks the light")
+	screen.queue_free()
+	await get_tree().physics_frame
+	torch_charge[1] = 0.0
+	_check(gl.lit_by() == 0, "Shy: the host keeps its own battery count; a flat battery freezes nothing even if the switch says on")
+	torch_charge[1] = Player.TORCH_SECONDS
+	_check(is_equal_approx(Player.step_torch(true, 10.0, 4.0), 6.0) and Player.step_torch(true, 1.0, 4.0) == 0.0,
+		"the flashlight battery drains one second per second and stops at empty")
+	_check(is_equal_approx(Player.step_torch(false, 10.0, 4.0), 10.0 + 4.0 * Player.TORCH_RECHARGE)
+		and Player.step_torch(false, Player.TORCH_SECONDS, 9.0) == Player.TORCH_SECONDS, "switched off it slowly charges back up, never past full")
+	p.torch = 0.4
+	p.torch_on = false
+	p.toggle_torch()
+	_check(not p.torch_on, "an almost flat flashlight won't switch on")
+	p.torch = 0.01
+	p.torch_on = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(not p.torch_on, "the flashlight switches itself off when the battery runs out")
+	p.torch = Player.TORCH_SECONDS
+	p.reset_for_day()
+	_check(not p.torch_on and p.torch == Player.TORCH_SECONDS, "a new day starts with the flashlight off and fully charged")
 	gl.queue_free()
 	await get_tree().physics_frame
 	print("Glimmer chase, explosion, and homing:")
@@ -2102,14 +2159,14 @@ func _selftest() -> void:
 	bl.global_position = Vector3(spot.x, spot.y + 0.8, spot.z)
 	p.rotation = Vector3.ZERO
 	p.head.rotation = Vector3.ZERO
-	p2 = player_spawner.spawn([2]) as Player
-	p2.global_position = p.global_position + Vector3(0.8, 0, 0)
-	p2.rotation = Vector3.ZERO
-	p2.head.rotation = Vector3.ZERO
+	p.global_position = Vector3(spot.x + 1.5, spot.y - 0.8, spot.z)   # same room, beam pointing west at it
+	p.rotation = Vector3(0, PI / 2.0, 0)
+	p.torch = Player.TORCH_SECONDS
+	p.torch_on = true
 	await get_tree().physics_frame
 	bl._plan_shy(0.1)
-	_check(bl.mood == 2 and bl.blink_t == 0.0, "two watchers freeze it: no warning and no blink even with players close")
-	p2.queue_free()
+	_check(bl.mood == 2 and bl.blink_t == 0.0, "held in a flashlight beam: no warning and no blink even with a player close")
+	p.torch_on = false
 	bl.queue_free()
 	await get_tree().physics_frame
 	print("Danger:")

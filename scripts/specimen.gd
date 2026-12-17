@@ -30,7 +30,7 @@ const TEMPERS := {
 	"skittish": {"name": "SKITTISH", "hint": "Lets one person walk up. Bolts from a group."},
 	"territorial": {"name": "TERRITORIAL", "hint": "Ignores you until stunned, then hunts whoever stunned it."},
 	"hunter": {"name": "HUNTER", "hint": "Hunts the crew and hits hard. A prod stuns it for 4 s. It can't be captured."},
-	"shy": {"name": "SHY", "hint": "Blinks away when you close in. 2+ watchers freeze it (no blinking). Blows up if it wakes un-stunned."},
+	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
 const STALK_REACH := 1.8
@@ -45,9 +45,7 @@ const CHARGE_SPEED := 1.8     # a provoked Brute's speed multiplier (it is slowe
 const CHARGE_TIME := 10.0     # how long it hunts before calming down
 const SLAM_DIST := 1.6
 const SLAM_PUSH := 9.0
-const SHY_RANGE := 16.0       # how far away a look still counts
-const SHY_WATCHERS := 2       # how many pairs of eyes freeze a Shy specimen
-const SHY_CONE_DEG := 30.0
+const SHY_LIGHTS := 1         # how many flashlight beams freeze a Shy specimen (see Player.TORCH_*)
 const FUSE_TIME := 3.0        # volatile specimens: seconds from waking up to exploding
 const BOOM_RADIUS := 7.0
 const BOOM_PUSH := 14.0
@@ -197,8 +195,8 @@ static func skittish_radius(players_near: int) -> float:
 	return SKITTISH_ALONE if players_near <= 1 else SKITTISH_GROUP
 
 
-static func shy_frozen(watchers: int) -> bool:
-	return watchers >= SHY_WATCHERS
+static func shy_frozen(lights: int) -> bool:
+	return lights >= SHY_LIGHTS
 
 
 func _server_tick(delta: float) -> void:
@@ -412,21 +410,29 @@ func _plan_hunter(delta: float) -> Vector3:
 	return dir.normalized() * float(spec.speed)
 
 
-## How many players have this specimen near the middle of their view.
-func watchers() -> int:
+## How many switched-on flashlight beams are on this specimen, with nothing solid in the way.
+func lit_by() -> int:
 	var n := 0
-	for p in _players_within(SHY_RANGE):
-		var to := global_position - p.cam.global_position
-		if p.look_dir().angle_to(to) < deg_to_rad(SHY_CONE_DEG):
-			n += 1
+	var space := get_world_3d().direct_space_state
+	for p in _players_within(Player.TORCH_RANGE):
+		if not game.torch_lit(p):
+			continue
+		var from := p.cam.global_position
+		if p.look_dir().angle_to(global_position - from) >= deg_to_rad(Player.TORCH_CONE_DEG):
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from, global_position)
+		q.exclude = [p.get_rid(), get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or hit.collider is Specimen:
+			n += 1   # another specimen in the way doesn't block the light, a wall does
 	return n
 
 
-## Shy: runs like normal, but freezes solid while two or more players are looking at it.
+## Shy: runs like normal, but freezes solid while a flashlight beam is on it.
 func _plan_shy(delta := 0.0) -> Vector3:
-	if shy_frozen(watchers()):
+	if shy_frozen(lit_by()):
 		mood = 2
-		blink_t = 0.0   # watched by two players: it can't blink either
+		blink_t = 0.0   # caught in the light: it can't blink either
 		return Vector3.ZERO
 	if bool(spec.get("blinker", false)):
 		blink_cd = maxf(0.0, blink_cd - delta)
@@ -493,7 +499,7 @@ func _update_visual() -> void:
 	elif mood == 2:
 		body_mat.emission = Color(1, 1, 1)
 		body_mat.emission_energy_multiplier = 0.9
-		status = "FROZEN (watched)"
+		status = "FROZEN (in the light)"
 	else:
 		body_mat.emission = spec.color
 		body_mat.emission_energy_multiplier = 0.3

@@ -23,7 +23,8 @@ Everything is gray boxes on purpose. Don't add art until that answer is yes.
 | Hold right click | Grab and carry |
 | Esc | Free the mouse (click to recapture) |
 | B | Open the military store (on the roof only) |
-| E | Use the panel inside an elevator (pick a floor, close/open the doors) |
+| E | Use the panel inside an elevator (pick a floor, close/open the doors), a stairwell, or a zipline post |
+| F | Flashlight on/off (25 s battery, charges back up while off) |
 | R | Host only: start a new run after the crew is overrun |
 
 ## The run
@@ -72,12 +73,12 @@ Each species has a temper that changes what the crew has to do. The crosshair re
 |---|---|---|---|
 | Skitter | Skittish | One player can walk right up (flees inside 4.5 m). Two or more nearby and it flees from 8 m, 40% faster. | Approach one at a time; the rest hang back |
 | Brute | Territorial | Never flees. Once stunned, it hunts whoever stunned it for 10 s, faster than it walks but slower than your walk, and shoves them on contact (drops what they carry). | The stunner leads it away while someone else grabs |
-| Glimmer | Shy | Faster than a sprint (10 vs 8). **Blinks:** when a player gets within 9 m it flickers for 0.25 s, then teleports to a spot at least 10 m from everyone (5 s cooldown). A stun during the flicker cancels it. Freezes solid only while 2+ players have it near the middle of their view (within 16 m), and a frozen Glimmer can't blink. **Volatile:** when its stun wears off it has a 3 s fuse, and if nobody stuns it again it explodes. The loot is lost and everyone within 7 m is thrown back and drops what they carry. | Two people stare to pin it, one closes in. Keep a prod charge ready for the re-stun |
+| Glimmer | Shy | Faster than a sprint (10 vs 8). **Blinks:** when a player gets within 9 m it flickers for 0.25 s, then teleports to a spot at least 10 m from everyone (5 s cooldown). A stun during the flicker cancels it. Freezes solid while a switched-on **flashlight** beam is on it (within 14 m, a 12 degree cone, and walls block the light), and a frozen Glimmer can't blink. **Volatile:** when its stun wears off it has a 3 s fuse, and if nobody stuns it again it explodes. The loot is lost and everyone within 7 m is thrown back and drops what they carry. | One player pins it in the flashlight beam, another closes in with the prod. Watch the battery, and keep a prod charge ready for the re-stun |
 
 Fleeing specimens look for open space ahead, so they can't be pinned against walls or run off roof edges and down holes.
 Specimens that get dropped away from their spawn spot walk back to it along the maze route (breadth-first search on the maze grid).
 
-Tells: a hunting Brute pulses red ("ENRAGED!") a frozen Glimmer glows white ("FROZEN"), and a Glimmer on its fuse blinks faster and faster ("UNSTABLE"). Looks ignore walls for now.
+Tells: a hunting Brute pulses red ("ENRAGED!") a frozen Glimmer glows white ("FROZEN (in the light)"), and a Glimmer on its fuse blinks faster and faster ("UNSTABLE").
 Numbers are at the top of `scripts/specimen.gd`. They're a first guess. Tune them after playtests.
 
 ## The elevator and the floors
@@ -198,6 +199,12 @@ The mazes are gone. Every floor is now laid out like a real building.
 - Days survived is the team's score. The run-over screen shows it, and each computer keeps its best run and shows NEW RECORD when you beat it.
 - The day summary shows tomorrow's quota, so the crew can plan which floor or site to hit next.
 - Why: you asked for team play over a scoreboard, with a rising quota that forces the crew onto deadlier monsters. By day 8 or so the home floors can't pay enough, so you have to go deeper and to the far sites.
+
+## Flashlight Glimmer (build 21)
+- Press **F** for a flashlight: a narrow, bright beam on top of the dim head lamp. It runs 25 seconds on a full battery and charges back at half speed while it's off. Every new day starts with it full. The HUD shows the battery.
+- A Glimmer caught in any switched-on beam freezes solid and can't blink. It replaces the old rule (two players staring at it), which felt too close to a famous monster from another game, and it works solo too.
+- Walls and furniture block the beam. The host counts every battery itself, so a hacked client can't keep a beam on forever.
+- The point: one player holds the light while a teammate closes in with the prod, and the battery forces you to time it.
 
 ## Not in yet (next steps, in order)
 
