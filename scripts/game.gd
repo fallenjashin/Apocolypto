@@ -10,10 +10,14 @@ const PORT := 7777
 const MAX_PLAYERS := 4
 const RESPAWN_DELAY := 20.0
 
-# The run: DAYS days. Each day you must earn that day's quota before the clock runs out.
-# Surplus earnings stay in the bank (to be spent in the store); the quota resets every day.
-const DAYS := 4
-const QUOTAS := [300, 500, 750, 1000]
+# The run never ends on its own: the crew survives as many days as it can. Each day you must earn
+# that day's quota before the clock runs out, and the quota keeps climbing, so later days push the
+# crew down to the deeper floors and the far sites where the dangerous, valuable specimens live.
+# Days survived is the team's score. Surplus earnings stay in the bank (to be spent in the store).
+const FIRST_QUOTAS := [300, 500, 750, 1000]
+const QUOTA_GROWTH := 1.25   # after the first days, each day's quota is this times the day before
+const QUOTA_STEP := 50       # quotas are rounded to a multiple of this
+const RECORD_PATH := "user://record.cfg"   # this computer's best run, in days survived
 const DAY_SECONDS := 600.0   # one day, dawn (6 AM) to midnight, in real seconds
 const MAX_HP := 100.0
 const DEATH_CUT := 0.20          # each death costs this share of the bank at the end of the day
@@ -29,7 +33,7 @@ const FIRST_BRIEFING_SECONDS := 24.0   # day 1 waits for the asteroid, the panic
 const SUMMARY_SECONDS := 12.0
 ## DINNER comes before everything else: the quiet evening on the roof. The day clock is not running
 ## and nothing can happen until somebody sits down with the wife (see request_begin_evening).
-enum Phase { BRIEFING, PLAYING, SUMMARY, WON, LOST, DINNER }
+enum Phase { BRIEFING, PLAYING, SUMMARY, LOST, DINNER }
 
 var players_root: Node3D
 var specimens_root: Node3D
@@ -58,6 +62,9 @@ var doors := [false, false, false, false, false]   # elevator doors closed? See 
 var hp := {}                  # peer id -> health. The host is the truth; others get copies
 var dead := {}                # peer id -> true once killed (until the next day)
 var deaths_today := 0         # host only
+var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
+var new_record := false       # the run that just ended beat best_days
+var run_noted := false        # the end of this run has been counted toward the record
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
@@ -100,6 +107,8 @@ func _ready() -> void:
 	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors"]:
 		if a in args:
 			test_mode = a
+	if test_mode == "":
+		_load_record()   # tests always start from a blank record
 	match test_mode:
 		"--autotest-host": _autotest_host()
 		"--autotest-join": _autotest_join()
@@ -770,7 +779,38 @@ func _remove_holder(s: Specimen, id: int) -> void:
 # --- The run: days, quotas, win and lose -------------------------------------
 
 static func quota_for(d: int) -> int:
-	return QUOTAS[clampi(d - 1, 0, QUOTAS.size() - 1)]
+	d = maxi(d, 1)
+	if d <= FIRST_QUOTAS.size():
+		return FIRST_QUOTAS[d - 1]
+	# Capped so a silly day number can't overflow; day 64 already wants hundreds of millions.
+	var q := float(FIRST_QUOTAS[-1]) * pow(QUOTA_GROWTH, mini(d - FIRST_QUOTAS.size(), 60))
+	return roundi(q / QUOTA_STEP) * QUOTA_STEP
+
+
+## Whole days the crew has got through. During the summary the day just ended counts.
+func days_survived() -> int:
+	return day if phase == Phase.SUMMARY else day - 1
+
+
+## Every peer keeps its own record of the best run on this computer.
+func _load_record() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(RECORD_PATH) == OK:
+		best_days = maxi(0, int(cf.get_value("run", "best_days", 0)))
+
+
+## Called on every peer when a run ends. Test modes never touch the file on disk.
+func _note_record() -> void:
+	var n := days_survived()
+	new_record = n > best_days
+	if not new_record:
+		return
+	best_days = n
+	if test_mode != "":
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("run", "best_days", best_days)
+	cf.save(RECORD_PATH)
 
 
 func quota() -> int:
@@ -819,7 +859,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
 	reset_players.rpc()
-	_broadcast("" if dinner else "Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+	_broadcast("" if dinner else "Day %d. Quota: $%d." % [day, quota()])
 
 
 ## Server only: a new run begins with dinner on the roof, before the asteroid.
@@ -864,7 +904,7 @@ func _begin_impact() -> void:
 	phase = Phase.BRIEFING
 	phase_t = FIRST_BRIEFING_SECONDS
 	begin_impact.rpc()
-	_broadcast("Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+	_broadcast("Day %d. Quota: $%d." % [day, quota()])
 
 
 @rpc("authority", "call_local", "reliable")
@@ -987,6 +1027,13 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	elif tv_table >= 0:
 		Level.restaurant.ensure_after(tv_table)   # no-op while the evening is playing live
 	_apply_doors()
+	if phase == Phase.LOST:
+		if not run_noted:
+			run_noted = true
+			_note_record()
+	else:
+		run_noted = false
+		new_record = false
 	hud.run_changed(msg)
 
 
@@ -1041,29 +1088,23 @@ func _end_day() -> void:
 		if not back.has(p):
 			kill_player(p.peer_id, "the night", false)
 	if earned_today < quota():
-		lost_reason = "You earned $%d of the $%d quota." % [earned_today, quota()]
-		phase = Phase.LOST
-		_broadcast("OVERRUN. You missed the day %d quota." % day)
+		_lose("You earned $%d of the $%d quota." % [earned_today, quota()], "OVERRUN. You missed the day %d quota." % day)
 		return
 	day_note = ""
 	if deaths_today > 0:
 		var cut := mini(credits, roundi(credits * minf(1.0, DEATH_CUT * deaths_today)))
 		credits -= cut
 		day_note = "%d crew lost. The military docks $%d from the bank." % [deaths_today, cut]
-	if day >= DAYS:
-		phase = Phase.WON
-		_broadcast("You made it. Every quota met. %s" % day_note)
-	else:
-		phase = Phase.SUMMARY
-		phase_t = SUMMARY_SECONDS
-		_broadcast("Day %d complete. Quota met. %s" % [day, day_note])
+	phase = Phase.SUMMARY
+	phase_t = SUMMARY_SECONDS
+	_broadcast("Day %d survived. Tomorrow's quota: $%d. %s" % [day, quota_for(day + 1), day_note])
 
 
-func _lose(reason: String) -> void:
+func _lose(reason: String, msg := "") -> void:
 	lost_reason = reason
 	time_left = 0.0
 	phase = Phase.LOST
-	_broadcast(reason)
+	_broadcast(msg if msg != "" else reason)
 
 
 # --- Danger: health, death, hunters -----------------------------------------
@@ -1214,7 +1255,7 @@ func level_of(id: String) -> int:
 ## Why `id` can't be bought right now ("" means it can). Shared by the server's
 ## check and the buttons in the store, so they always agree.
 func buy_problem(id: String) -> String:
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return "The run is over."
 	var lvl := level_of(id)
 	if lvl >= Shop.max_level(id):
@@ -1324,7 +1365,7 @@ func toggle_shop() -> void:
 	if p == null or Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
 		hud.toast("The store is on the home roof. Bring your catch up first.")
 		return
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return
 	if not Level.restaurant.tv_near(p.global_position):
 		_tv_toast()
@@ -1356,7 +1397,7 @@ func toggle_tv() -> void:
 	if p == null or Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
 		hud.toast("The TV is on the home roof. Bring your catch up first.")
 		return
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return
 	if not Level.restaurant.tv_near(p.global_position):
 		_tv_toast()
@@ -1445,7 +1486,7 @@ func _physics_process(delta: float) -> void:
 		clock_sync_t = 0.0
 		net_clock.rpc(phase_t, time_left)
 		net_health.rpc(hp)
-	var run_over := phase == Phase.WON or phase == Phase.LOST
+	var run_over := phase == Phase.LOST
 	for s in specimens():
 		var hostile := bool(s.spec.get("hostile", false))
 		var pen := Level.pen_site(s.global_position)
@@ -1560,12 +1601,12 @@ func _autotest_join() -> void:
 	while credits <= 0:
 		await get_tree().process_frame
 	print("[join] ledger synced: credits = %d, delivered = %d" % [credits, delivered])
-	if day != 1 or quota() != QUOTAS[0] or earned_today != credits or phase_t > FIRST_BRIEFING_SECONDS:
+	if day != 1 or quota() != FIRST_QUOTAS[0] or earned_today != credits or phase_t > FIRST_BRIEFING_SECONDS:
 		print("AUTOTEST JOIN: FAIL (run state did not sync: day %d, quota $%d, earned %d, bank %d)" % [
 			day, quota(), earned_today, credits])
 		get_tree().quit(1)
 		return
-	print("[join] run state synced: day %d of %d, quota $%d, earned today $%d" % [day, DAYS, quota(), earned_today])
+	print("[join] run state synced: day %d, quota $%d, earned today $%d" % [day, quota(), earned_today])
 	while level_of("battery") < 1:
 		await get_tree().process_frame
 	if credits != 500 - Shop.cost("battery", 0):
@@ -1869,7 +1910,17 @@ func _selftest() -> void:
 	print("Run structure:")
 	_check(earned_today == 40, "a delivery also counts toward today's quota (earned_today=%d)" % earned_today)
 	var qs := [quota_for(1), quota_for(2), quota_for(3), quota_for(4)]
-	_check(qs == QUOTAS and qs[0] < qs[1] and qs[1] < qs[2] and qs[2] < qs[3], "quotas rise every day %s" % str(qs))
+	_check(qs == FIRST_QUOTAS and qs[0] < qs[1] and qs[1] < qs[2] and qs[2] < qs[3], "quotas rise every day %s" % str(qs))
+	var q_rising := true
+	for d in range(1, 80):
+		var a := quota_for(d)
+		var b := quota_for(d + 1)
+		if b < a or a % QUOTA_STEP != 0 or a <= 0:
+			q_rising = false
+	_check(q_rising, "the quota never stops climbing and stays a round number (day 5 $%d, day 10 $%d, day 20 $%d)" % [
+		quota_for(5), quota_for(10), quota_for(20)])
+	_check(quota_for(5) > quota_for(4) and quota_for(1000) > 0 and quota_for(0) == quota_for(1),
+		"there is no last day: day 5 still has a bigger quota, and silly day numbers are safe")
 	new_run(0.1)
 	_check(day == 1 and phase == Phase.BRIEFING and credits == 0 and earned_today == 0 and delivered == 0,
 		"a new run starts at day 1 with an empty bank")
@@ -1900,18 +1951,32 @@ func _selftest() -> void:
 	p.global_position = Vector3(0, Floors.EXP_Y + 0.05, 0)   # the crew is still down in the building
 	p.charges = 0
 	tick_run(SUMMARY_SECONDS + 0.1)
-	_check(day == 2 and phase == Phase.BRIEFING and earned_today == 0 and quota() == QUOTAS[1],
+	_check(day == 2 and phase == Phase.BRIEFING and earned_today == 0 and quota() == FIRST_QUOTAS[1],
 		"day 2 starts fresh with a bigger quota ($%d)" % quota())
 	_check(credits == 340, "the bank carries over between days")
 	_check(specimens().size() == 0 and active_floor == -1, "the next day starts with the floors closed")
 	_check(Level.floor_of(p.global_position.y) == 0 and p.charges == p.max_charges(),
 		"the crew is back on the roof with full prods")
-	day = DAYS
+	day = FIRST_QUOTAS.size()
 	phase = Phase.PLAYING
 	earned_today = quota()
 	time_left = 0.1
 	tick_run(0.2)
-	_check(phase == Phase.WON, "meeting the final quota wins the run")
+	_check(phase == Phase.SUMMARY and days_survived() == 4, "meeting the day 4 quota doesn't end the run: 4 days survived")
+	tick_run(SUMMARY_SECONDS + 0.1)
+	_check(day == 5 and phase == Phase.BRIEFING and quota() == quota_for(5) and quota() > FIRST_QUOTAS[-1],
+		"day 5 starts with a bigger quota ($%d)" % quota())
+	best_days = 2
+	tick_run(BRIEFING_SECONDS + 0.1)
+	earned_today = 0
+	time_left = 0.1
+	tick_run(0.2)
+	_check(phase == Phase.LOST and days_survived() == 4, "missing the day 5 quota ends the run with 4 days survived")
+	_check(best_days == 4 and new_record, "beating this computer's best run is a new record (best %d)" % best_days)
+	_broadcast("again")
+	_check(best_days == 4 and new_record, "the same run isn't counted twice")
+	new_run(0.1)
+	_check(not new_record and best_days == 4, "a new run clears the record banner but keeps the best")
 	net_clock(5.0, 77.0)
 	_check(phase_t == 5.0 and time_left == 77.0, "clock corrections from the host are applied")
 	print("Specimen tempers:")
@@ -2230,7 +2295,7 @@ func _selftest() -> void:
 	_check(phase == Phase.LOST and lost_reason.begins_with("The whole crew"), "the whole crew dying ends it at once")
 	new_run(0.1)
 	tick_run(0.2)
-	day = DAYS
+	day = 3
 	earned_today = quota()
 	credits = 2000
 	p.global_position = roof_a
@@ -2238,7 +2303,7 @@ func _selftest() -> void:
 	kill_player(2, "a test")
 	time_left = 0.1
 	tick_run(0.2)
-	_check(phase == Phase.WON and credits == 1600, "winning on the last day still costs the bank for a death ($2000 -> $%d)" % credits)
+	_check(phase == Phase.SUMMARY and credits == 1600, "surviving a day still costs the bank for a death ($2000 -> $%d)" % credits)
 	mate.queue_free()
 	new_run(0.1)
 	await get_tree().physics_frame
@@ -2720,7 +2785,7 @@ func _shot_hud() -> void:
 		["hud2", Phase.PLAYING, {"day": 2, "earned": 380, "credits": 720, "phase_t": 0.0, "time_left": 18.0}],
 		["hud3", Phase.SUMMARY, {"day": 2, "earned": 540, "credits": 880, "phase_t": 9.0, "time_left": 0.0}],
 		["hud4", Phase.LOST, {"day": 3, "earned": 610, "credits": 910, "phase_t": 0.0, "time_left": 0.0}],
-		["hud5", Phase.WON, {"day": 4, "earned": 1040, "credits": 1500, "phase_t": 0.0, "time_left": 0.0}],
+		["hud5", Phase.SUMMARY, {"day": 6, "earned": 1600, "credits": 4200, "phase_t": 9.0, "time_left": 0.0}],
 	]
 	for st in states:
 		hud.close_shop()

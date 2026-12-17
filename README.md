@@ -24,25 +24,30 @@ Everything is gray boxes on purpose. Don't add art until that answer is yes.
 | Esc | Free the mouse (click to recapture) |
 | B | Open the military store (on the roof only) |
 | E | Use the panel inside an elevator (pick a floor, close/open the doors) |
-| R | Host only: start a new run after winning or losing |
+| R | Host only: start a new run after the crew is overrun |
 
 ## The run
 
-A run is **4 days**. Each day is **10 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
+A run has **no last day**. The crew works together to survive as many days as it can, and **days survived is the team's score**.
+Each day is **10 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
 The sky dims through the afternoon and the floor lights get dimmer, redder and flickery as midnight approaches.
 
-| Day | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| Quota | $300 | $500 | $750 | $1,000 |
+| Day | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | then |
+|---|---|---|---|---|---|---|---|---|---|
+| Quota | $300 | $500 | $750 | $1,000 | $1,250 | $1,550 | $2,450 | $3,800 | +25% a day |
+
+The climbing quota is what pushes the crew deeper: the top floors' Skitters can't keep up for long, so later days
+mean the lower floors and the far sites, where the valuable (and dangerous) specimens live.
 
 - **Earned today** counts toward the quota and resets every day. The **bank** keeps everything you've ever earned (it's what the store spends).
   Earn more than the quota and the surplus stays in the bank.
-- Miss the quota by even $1 when the clock hits zero and the run ends: **OVERRUN**.
-- Make it and you get a **day summary** (12 seconds), then the next day starts: the floors close and the crew is back on the roof with full prods.
-- Make the day 4 quota and you **win**. The host presses **R** to start a fresh run.
+- Miss the quota by even $1 when the clock hits zero and the run ends: **OVERRUN**. The screen shows how many days the crew survived.
+- Make it and you get a **day summary** (12 seconds) with tomorrow's quota, then the next day starts: the floors close and the crew is back on the roof with full prods.
+- Each computer remembers its own **best run** (in `user://record.cfg`) and shows "NEW RECORD" when a run beats it. Test modes never touch that file.
+  The host presses **R** to start a fresh run.
 - The host's computer owns the clock; everyone else counts down locally and is corrected twice a second.
 - Day 1 starts with a 16-second wait so the opening cinematic can play. Later days start after 6 seconds.
-- All the numbers (`QUOTAS`, `DAY_SECONDS`, and so on) are at the top of `scripts/game.gd`. They're a first guess. Tune them after playtests.
+- All the numbers (`FIRST_QUOTAS`, `QUOTA_GROWTH`, `DAY_SECONDS`, and so on) are at the top of `scripts/game.gd`. They're a first guess. Tune them after playtests.
 
 ## The military store
 
@@ -187,6 +192,12 @@ The mazes are gone. Every floor is now laid out like a real building.
 - No specimens are placed within 12 m of the stairwell you arrive at.
 - Why stairs: they let you go deeper without going back to the roof first, and they still work while a Stalker has jammed the elevator doors.
 - Furniture now stays within 1.55 m of the walls (`Props.MAX_REACH`) and specimens appear within 0.75 m of a cell's centre (`SPAWN_JITTER`), so nothing spawns inside a bed. Beds and operating tables lie along the wall.
+
+## Team survival: no last day (build 20)
+- The 4-day win is gone. The crew survives as many days as it can and the quota keeps climbing: the first four days are $300, $500, $750 and $1,000, then each day is 25% more (rounded to $50).
+- Days survived is the team's score. The run-over screen shows it, and each computer keeps its best run and shows NEW RECORD when you beat it.
+- The day summary shows tomorrow's quota, so the crew can plan which floor or site to hit next.
+- Why: you asked for team play over a scoreboard, with a rising quota that forces the crew onto deadlier monsters. By day 8 or so the home floors can't pay enough, so you have to go deeper and to the far sites.
 
 ## Not in yet (next steps, in order)
 

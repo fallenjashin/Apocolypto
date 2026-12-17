@@ -106,7 +106,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE in the elevator, a stairwell or at a zipline post\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -427,8 +427,8 @@ func open_menu() -> void:
 	menu_open = true
 	menu_root.visible = true
 	var host: bool = game.multiplayer.is_server()
-	menu_note.text = "Day %d of %d  ·  bank $%d.\nMain menu ends this run%s. The whole opening plays again the next time you host." % [
-		game.day, Game.DAYS, game.credits, " for everyone" if host else " for you (the crew keeps playing)"]
+	menu_note.text = "Day %d  ·  bank $%d.\nMain menu ends this run%s. The whole opening plays again the next time you host." % [
+		game.day, game.credits, " for everyone" if host else " for you (the crew keeps playing)"]
 
 
 func close_menu() -> void:
@@ -687,7 +687,7 @@ func zap() -> void:
 func run_changed(msg: String) -> void:
 	toast(msg)
 	if shop_open:
-		if game.phase == Game.Phase.WON or game.phase == Game.Phase.LOST:
+		if game.phase == Game.Phase.LOST:
 			game.close_shop()
 		else:
 			refresh_shop()
@@ -712,8 +712,8 @@ func _top_text() -> String:
 	var met := "   QUOTA MET" if g.earned_today >= g.quota() else ""
 	var crew := g.players_root.get_child_count()
 	var alive := g.alive_players().size()
-	return "DAY %d / %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
-		g.day, Game.DAYS, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
+	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
+		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
 
 
 func _banner_text() -> String:
@@ -725,14 +725,14 @@ func _banner_text() -> String:
 				return ""   # day 1's long wait is for the opening cinematic: keep the view clear
 			return "DAY %d  ·  QUOTA $%d\nThe clock starts in %d" % [g.day, g.quota(), ceili(g.phase_t)]
 		Game.Phase.SUMMARY:
-			return "DAY %d COMPLETE\nEarned $%d  (quota $%d)\nBank: $%d  ·  Day %d starts in %d" % [
-				g.day, g.earned_today, g.quota(), g.credits, g.day + 1, ceili(g.phase_t)] + ("\n" + g.day_note if g.day_note != "" else "")
-		Game.Phase.WON:
-			return "YOU MADE IT\nAll %d quotas met. %d specimens delivered.\nBank: $%d\n%s%s" % [
-				Game.DAYS, g.delivered, g.credits, g.day_note + "\n" if g.day_note != "" else "", host_hint]
+			return "DAY %d SURVIVED\nEarned $%d of $%d  ·  Bank $%d\nDay %d quota: $%d, starts in %d" % [
+				g.day, g.earned_today, g.quota(), g.credits, g.day + 1, Game.quota_for(g.day + 1), ceili(g.phase_t)] \
+				+ ("\n" + g.day_note if g.day_note != "" else "")
 		Game.Phase.LOST:
-			return "RUN OVER  ·  DAY %d\n%s\n%d specimens delivered.\n%s" % [
-				g.day, g.lost_reason, g.delivered, host_hint]
+			var n := g.days_survived()
+			var best := "NEW RECORD for this computer!" if g.new_record else "Best on this computer: %d day%s" % [g.best_days, "" if g.best_days == 1 else "s"]
+			return "RUN OVER\nYour crew survived %d day%s\n%s\n%s\n%s" % [
+				n, "" if n == 1 else "s", g.lost_reason, best, host_hint]
 	return ""
 
 
@@ -750,7 +750,7 @@ func _process(delta: float) -> void:
 	var low_clock: bool = game.phase == Game.Phase.PLAYING and game.time_left < 30.0
 	top_lbl.modulate = Color(1.0, 0.55, 0.5) if low_clock else Color.WHITE
 	banner_lbl.text = _banner_text()
-	var run_over: bool = game.phase == Game.Phase.WON or game.phase == Game.Phase.LOST
+	var run_over: bool = game.phase == Game.Phase.LOST
 	dim_rect.color.a = 0.5 if run_over else 0.0
 	cross_lbl.visible = not run_over
 	var p := game.local_player()
