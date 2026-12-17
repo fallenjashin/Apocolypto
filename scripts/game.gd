@@ -525,6 +525,8 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 		_spawn_by_power("sparker")
 	for i in Floors.bloaters(idx):
 		spawn_specimen("bloater", 12.0, avoid)
+	for i in Floors.copycats(idx):
+		_spawn_mid_room("copycat", avoid)
 	_spawn_carts(idx)
 
 
@@ -542,6 +544,30 @@ func _spawn_by_power(sp: String) -> void:
 	at += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
 	next_spec_id += 1
 	specimen_spawner.spawn(["S%d" % next_spec_id, sp, at])
+
+
+## Server only: puts a Copycat in the middle of a room away from the players and the stairs.
+## Real crates always stand against a wall, so one standing alone in the open is the tell.
+func _spawn_mid_room(sp: String, avoid := Specimen.NO_PLAN) -> void:
+	if active_floor < 0 or floor_info.is_empty():
+		return
+	var spots: Array[Vector3] = []
+	for r in floor_info.maze.rooms:
+		if String(r.kind) == "stairwell" or (int(r.w) == 1 and int(r.h) == 1):
+			continue
+		var at := Floors.cell_center(Vector2i(r.x, r.y), Floors.EXP_Y + 0.6)
+		at += Vector3(float(int(r.w) - 1), 0.0, float(int(r.h) - 1)) * Floors.CELL / 2
+		var near := nearest_player(at)
+		if near and near.global_position.distance_to(at) < 12.0:
+			continue
+		if is_finite(avoid.x) and avoid.distance_to(at) < 12.0:
+			continue
+		spots.append(at)
+	if spots.is_empty():
+		spawn_specimen(sp)
+		return
+	next_spec_id += 1
+	specimen_spawner.spawn(["S%d" % next_spec_id, sp, spots[randi() % spots.size()]])
 
 
 ## Server only: two carts parked in the hallway outside the elevator, in the building's
@@ -1794,6 +1820,8 @@ func _physics_process(delta: float) -> void:
 		var again: String = respawn_queue.pop_front()[1]
 		if again == "sparker":
 			_spawn_by_power(again)
+		elif again == "copycat":
+			_spawn_mid_room(again)
 		else:
 			spawn_specimen(again)
 
@@ -2434,6 +2462,67 @@ func _selftest() -> void:
 		sp.free()
 	for c in carts():
 		c.free()
+	print("Copycat:")
+	_check(Floors.copycats(0) == 0 and Floors.copycats(1) == 0 and Floors.copycats(Floors.site_floors(3)[1]) == 2,
+		"none on the first two floors, then one or two a floor")
+	var cc_home := p.global_position
+	var cc_front := p.look_dir()
+	cc_front.y = 0.0
+	cc_front = cc_front.normalized()
+	p.torch_on = false
+	p.head.rotation = Vector3.ZERO
+	hp[1] = MAX_HP
+	var cc1 := specimen_spawner.spawn(["CC1", "copycat", cc_home + cc_front * 1.6 + Vector3(0, 0.6, 0)]) as Specimen
+	await _wait(0.5)
+	await get_tree().process_frame
+	_check(cc1.hidden() and cc1.disguise.visible and not cc1.pivot.visible and hud.target_lbl.text == "",
+		"it sits as a plain crate: no body, no name tag, nothing under the crosshair")
+	_check(hp_of(1) == MAX_HP, "it won't bite while you're looking at it")
+	p.torch = Player.TORCH_SECONDS
+	var cc_to := cc1.global_position - p.cam.global_position   # look down at the crate so the beam lands on it
+	p.head.rotation.x = -atan2(-cc_to.y, Vector2(cc_to.x, cc_to.z).length())
+	p.toggle_torch()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(cc1.mood == 6, "a flashlight beam on it shows its eyes")
+	p.torch_on = false
+	p.head.rotation.x = 0.0
+	p.head.rotation.y = PI
+	await _wait(0.3)
+	_check(hp_of(1) == MAX_HP - Specimen.BITE_DAMAGE and not cc1.hidden() and p.knock.length() > 1.0,
+		"turn your back on it and it bites (%d hp) and shoves you" % roundi(MAX_HP - hp_of(1)))
+	p.knock = Vector3.ZERO
+	p.head.rotation = Vector3.ZERO
+	var cc_d0 := cc1.global_position.distance_to(p.global_position)
+	await _wait(1.0)
+	_check(cc1.global_position.distance_to(p.global_position) > cc_d0 + 0.5 and not cc1.hidden(), "then it runs off")
+	p.global_position = stand
+	cc1.hide_t = 0.1
+	await _wait(0.3)
+	_check(cc1.hidden(), "once nobody is near it hides again")
+	p.global_position = cc_home
+	p.velocity = Vector3.ZERO
+	cc1.global_position = cc_home + cc_front * 1.6 + Vector3(0, 0.6, 0)
+	cc1.linear_velocity = Vector3.ZERO
+	await _wait(0.2)
+	request_stun.rpc_id(1, String(cc1.name))
+	await get_tree().physics_frame
+	_check(cc1.is_stunned() and not cc1.hidden(), "a prod on the right crate knocks it out of its disguise")
+	request_grab.rpc_id(1, String(cc1.name), true)
+	_check(1 in cc1.held_by, "and then it can be grabbed like any loot")
+	request_grab.rpc_id(1, String(cc1.name), false)
+	cc1.free()
+	_spawn_mid_room("copycat")
+	var cc2: Specimen = null
+	for sp in specimens():
+		if sp.species == "copycat":
+			cc2 = sp
+	await get_tree().physics_frame
+	_check(cc2 != null and cc2.hidden() and cc2.global_position.distance_to(p.global_position) >= 11.0,
+		"new ones start hidden in the middle of a room, away from the crew")
+	if cc2:
+		cc2.free()
+	hp[1] = MAX_HP
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)

@@ -288,7 +288,7 @@ func refresh_tv() -> void:
 	for c in tv_list.get_children():
 		tv_list.remove_child(c)
 		c.queue_free()
-	for sp in ["skitter", "brute", "glimmer", "sparker", "bloater", "stalker"]:
+	for sp in ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "stalker"]:
 		var d: Dictionary = Specimen.SPECIES[sp]
 		var bounty := "no bounty" if int(d.value) == 0 else "$%d" % int(d.value)
 		var b := Button.new()
@@ -805,7 +805,7 @@ func _process(delta: float) -> void:
 			held.spec.label, held.spec.value, n, state]
 		return
 	var t := p.look_target(Player.GRAB_RANGE + 1.0)
-	if t == null:
+	if t == null or t.hidden():   # a hidden Copycat looks like any other crate
 		target_lbl.text = ""
 	elif t.is_cart:
 		target_lbl.text = "%s  %s\n%s" % [t.spec.label.to_upper(), "empty" if t.load_n == 0 else "%d of %d strapped on" % [t.load_n, Specimen.CART_MAX],

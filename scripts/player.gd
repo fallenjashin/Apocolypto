@@ -333,7 +333,7 @@ func look_target(reach: float, carts_too := true) -> Specimen:
 	var best: Specimen = null
 	var best_ang := deg_to_rad(AIM_ASSIST_DEG)
 	for s in game.specimens():
-		if s.is_cart and not carts_too:
+		if (s.is_cart and not carts_too) or s.hidden():   # no aim help onto a hidden Copycat: point at the right crate
 			continue
 		var to := s.global_position - from
 		if to.length() > reach + 0.5:

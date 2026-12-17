@@ -107,6 +107,14 @@ static func bloaters(f: int) -> int:
 	return 1 if site_of(f) == 0 else 2
 
 
+## Copycats on top of the floor's mix: none on the first two floors, one most places, two on the
+## lower floors of the amusement park. They sit in the middle of rooms, where no real crate would be.
+static func copycats(f: int) -> int:
+	if f <= 1:
+		return 0
+	return 2 if site_of(f) == 3 and local_index(f) >= 1 else 1
+
+
 ## Average payout of one specimen on this floor, in dollars.
 static func average_value(f: int) -> float:
 	var total := 0.0

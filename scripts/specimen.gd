@@ -21,6 +21,10 @@ const SPECIES := {
 	# and it pops into a cloud of gas (which also knocks out Stalkers).
 	"bloater": {"label": "Bloater", "color": Color(0.9, 0.55, 0.75), "size": 1.0, "mass": 30.0,
 		"speed": 2.0, "stun": 3.0, "struggle": 500.0, "value": 180, "temper": "fragile"},
+	# Sits still disguised as a crate. Walk past with your back to it and it bites, then runs
+	# and hides again. A flashlight shows its eyes; a prod on the right crate catches it.
+	"copycat": {"label": "Copycat", "color": Color(0.35, 0.75, 0.7), "size": 0.8, "mass": 20.0,
+		"speed": 6.0, "stun": 5.0, "struggle": 1400.0, "value": 260, "temper": "mimic"},
 	# Not loot: a hunter that stalks the crew. It can be stunned but never captured or sold.
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
@@ -48,6 +52,7 @@ const INFO := {
 	"glimmer": {"blurb": "rare, blinks away, unstable"},
 	"sparker": {"blurb": "lives on the building's power"},
 	"bloater": {"blurb": "slow and gentle, pops if you drop it"},
+	"copycat": {"blurb": "hides as a crate, bites from behind"},
 	"stalker": {"blurb": "a hunter. Can't be captured"},
 	"cart": {"blurb": "push it; it carries two stunned specimens"},
 }
@@ -60,6 +65,7 @@ const TEMPERS := {
 	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
 	"charged": {"name": "CHARGED", "hint": "While the floor has power it shocks anyone close and shrugs off the prod. Cut the breaker (E) first."},
 	"fragile": {"name": "FRAGILE", "hint": "One person can carry it. Let go while it's awake and it pops into gas, unless you set it beside a cart. The gas knocks out Stalkers."},
+	"mimic": {"name": "MIMIC", "hint": "Hides as a crate and bites anyone who turns their back on it. Real furniture stands against walls. A flashlight shows its eyes."},
 	"cart": {"name": "CART", "hint": "Hold right click to push. Drop a stunned specimen beside it to strap it on (two at most)."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
@@ -79,6 +85,12 @@ const ZAP_RADIUS := 2.2       # a live Sparker shocks everyone this close...
 const ZAP_DAMAGE := 12.0      # ...for this much...
 const ZAP_EVERY := 1.0        # ...this often, and makes holders let go
 const ZAP_PUSH := 6.0
+const BITE_DIST := 2.0        # a hidden Copycat bites someone this close with their back to it...
+const BITE_DAMAGE := 15.0
+const BITE_PUSH := 7.0
+const BITE_BACK := 0.3        # ..."back to it" means their view is this far from facing it (dot product)
+const HIDE_AFTER := 6.0       # it runs this long after biting or waking, then hides again once nobody is near
+const HIDE_CLEAR := 8.0
 const SHY_LIGHTS := 1         # how many flashlight beams freeze a Shy specimen (see Player.TORCH_*)
 const FUSE_TIME := 3.0        # volatile specimens: seconds from waking up to exploding
 const BOOM_RADIUS := 7.0
@@ -111,6 +123,9 @@ var fuse_t := 0.0           # synced: >0 means about to explode (volatile specie
 var home := Vector3.ZERO
 var zap_cd := 0.0           # server: a live Sparker's time until its next shock
 var glow: OmniLight3D       # Sparkers only: lit while live, so you can see the danger
+var hide_t := 0.0           # server, Copycats: seconds of running left before it hides again
+var disguise: Node3D        # Copycats only: the crate it pretends to be (shown while mood is 5 or 6)
+var disguise_eyes: Node3D
 
 var species := "skitter"
 var spec: Dictionary
@@ -157,6 +172,9 @@ func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 		_build_cart(look)
 	else:
 		_build_creature(size)
+	if str(spec.temper) == "mimic":
+		_build_disguise(size)
+		mood = 5   # it starts hidden
 	if str(spec.temper) == "charged":
 		glow = OmniLight3D.new()
 		glow.light_color = Color(1.0, 0.9, 0.5)
@@ -207,6 +225,21 @@ func _build_creature(size: float) -> void:
 		eye.mesh = em
 		eye.position = Vector3(side * size * 0.22, size * 0.15, -size * 0.5 - 0.01)
 		pivot.add_child(eye)
+
+
+## The crate a Copycat pretends to be: the same stack of two wooden crates the storerooms
+## have (Props "crates"), plus two eyes that only show in a flashlight beam.
+func _build_disguise(size: float) -> void:
+	disguise = Node3D.new()
+	add_child(disguise)
+	var h := size * 0.5
+	Level.box(disguise, Vector3.ZERO, Vector3.ONE * size, Props.WOOD, false, Vector3.ZERO, 0.0, "wood")
+	Level.box(disguise, Vector3(0.25, h + 0.2, 0.05), Vector3(0.5, 0.4, 0.5), Props.LIGHT_WOOD, false, Vector3.ZERO, 0.0, "wood")
+	disguise_eyes = Node3D.new()
+	disguise.add_child(disguise_eyes)
+	for side in [-1.0, 1.0]:
+		Level.box(disguise_eyes, Vector3(side * size * 0.18, h * 0.3, -h - 0.02), Vector3(size * 0.1, size * 0.06, 0.02),
+			Color(1, 0.95, 0.5), false, Vector3.ZERO, 6.0)
 
 
 ## A low wheeled cart: a deck, four wheels and a push bar. A gurney gets a mattress,
@@ -291,6 +324,8 @@ func _explode() -> void:
 func on_stunned(by: int) -> void:
 	fuse_t = 0.0   # a fresh stun defuses a volatile specimen
 	blink_t = 0.0  # ...and cancels a blink that was about to happen
+	if hidden():
+		mood = 0   # a prodded Copycat drops its disguise at once
 	if str(spec.temper) == "territorial":
 		provoked_by = by
 		charge_t = CHARGE_TIME
@@ -302,6 +337,49 @@ static func skittish_radius(players_near: int) -> float:
 
 ## A Sparker is live while it is on a floor whose power is on. On the roof there's no
 ## building power, so it is safe there.
+func hidden() -> bool:
+	return mood == 5 or mood == 6
+
+
+## Server only, Copycats. Returns true while it is hiding (sitting still as a crate), so the
+## normal tick is skipped. Bites anyone who comes close with their back to it, then runs.
+func _mimic_tick(delta: float) -> bool:
+	if is_stunned() or not held_by.is_empty():
+		hide_t = HIDE_AFTER   # when it's let go or wakes up, it runs before hiding again
+		if hidden():
+			mood = 0
+		return false
+	if not hidden():
+		hide_t -= delta
+		if hide_t <= 0.0 and _players_within(HIDE_CLEAR).is_empty():
+			mood = 5
+			yaw = 0.0
+			return true
+		return false
+	linear_velocity.x = 0.0
+	linear_velocity.z = 0.0
+	mood = 6 if lit_by() > 0 else 5
+	for p in _players_within(BITE_DIST):
+		if game.is_dead(p.peer_id):
+			continue
+		var to_me := global_position - p.cam.global_position
+		if p.look_dir().dot(to_me.normalized()) < BITE_BACK:
+			bite(p)
+			break
+	return true
+
+
+func bite(p: Player) -> void:
+	var away := p.global_position - global_position
+	away.y = 0.0
+	if away.length() < 0.1:
+		away = Vector3(1, 0, 0)
+	game.shove.rpc(p.peer_id, away.normalized() * BITE_PUSH)
+	game.damage_player(p.peer_id, BITE_DAMAGE, "a Copycat", species)
+	mood = 0
+	hide_t = HIDE_AFTER
+
+
 func fragile() -> bool:
 	return str(spec.temper) == "fragile"
 
@@ -354,6 +432,8 @@ func _server_tick(delta: float) -> void:
 			if fuse_t <= 0.0:
 				_explode()
 				return
+	if str(spec.temper) == "mimic" and _mimic_tick(delta):
+		return
 	var shocking := live() and not is_stunned()
 	if shocking:
 		_zap(delta)
@@ -471,6 +551,7 @@ func _ai(delta: float) -> void:
 	mood = 0
 	var plan := NO_PLAN
 	match str(spec.temper):
+		"mimic": plan = _flee_plan(HIDE_CLEAR + 4.0, 1.0)
 		"skittish": plan = _plan_skittish()
 		"territorial": plan = _plan_territorial(delta)
 		"shy": plan = _plan_shy(delta)
@@ -701,6 +782,13 @@ func _update_visual() -> void:
 		var what := "empty" if load_n == 0 else "%d strapped on" % load_n
 		tag.text = "%s\n%s%s" % [spec.label, what, "  [pushed x%d]" % held_by.size() if held_by.size() > 0 else ""]
 		return
+	if disguise:
+		disguise.visible = hidden()
+		disguise_eyes.visible = mood == 6
+		pivot.visible = not hidden()
+		tag.visible = not hidden()
+		if hidden():
+			return
 	var status := ""
 	if glow:
 		glow.light_energy = (0.6 + 0.8 * randf()) if mood == 4 else 0.0

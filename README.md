@@ -237,6 +237,14 @@ The mazes are gone. Every floor is now laid out like a real building.
 - The gas knocks out any Stalker caught in the burst, and keeps hunters out while it lasts. Popping one on purpose costs $180 but can save the crew.
 - Why: a monster you have to handle gently, with a hard choice attached, is a different kind of challenge from the fighters and runners.
 
+## Copycat (build 26)
+- A new loot specimen worth $260. It sits still disguised as a stack of wooden crates, the same crates the storerooms and loading docks have. None on the first two floors, one a floor, two on the lower amusement park floors.
+- The tell: real crates always stand against a wall. A Copycat waits in the middle of a room. Nothing shows under the crosshair when you point at it, and aim help skips it, so you have to point at the right crate.
+- A flashlight beam on it shows two glowing eyes.
+- Walk within 2 m of it with your back turned and it bites (15 hp) and shoves you, then runs. Once nobody is within 8 m it hides again somewhere new.
+- A prod on the right crate knocks it out of its disguise, and then it's ordinary loot to carry. Guessing wrong wastes a prod charge.
+- Why: a monster you have to find and read the room for, rather than outrun or outfight.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
