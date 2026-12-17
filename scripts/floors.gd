@@ -124,19 +124,37 @@ static func plan_for(f: int, seed_v: int) -> Dictionary:
 	return generate(seed_v, d.cells.x, d.cells.y, int(d.site), deepest)
 
 
-static func open_between(m: Dictionary, a: Vector2i, d: Vector2i) -> bool:
+## `through_doors`: ignore closed room doors (a hunter plans to smash through them).
+static func open_between(m: Dictionary, a: Vector2i, d: Vector2i, through_doors := false) -> bool:
 	var w: int = m.w
 	var h: int = m.h
 	var n := a + d
 	if n.x < 0 or n.x >= w or n.y < 0 or n.y >= h:
 		return false
+	var open: bool
 	if d.x == 1:
-		return m.e[a.y * w + a.x] == 1
+		open = m.e[a.y * w + a.x] == 1
+	elif d.x == -1:
+		open = m.e[n.y * w + n.x] == 1
+	elif d.y == 1:
+		open = m.s[a.y * w + a.x] == 1
+	else:
+		open = m.s[n.y * w + n.x] == 1
+	if open and not through_doors and m.has("shut") and not (m.shut as Dictionary).is_empty():
+		open = not m.shut.has(edge_id(m, a, d))
+	return open
+
+
+## One number per cell edge, the same from either side: closed doors are kept by it in m.shut.
+static func edge_id(m: Dictionary, a: Vector2i, d: Vector2i) -> int:
+	var w: int = m.w
+	if d.x == 1:
+		return (a.y * w + a.x) * 2
 	if d.x == -1:
-		return m.e[n.y * w + n.x] == 1
+		return (a.y * w + a.x - 1) * 2
 	if d.y == 1:
-		return m.s[a.y * w + a.x] == 1
-	return m.s[n.y * w + n.x] == 1
+		return (a.y * w + a.x) * 2 + 1
+	return ((a.y - 1) * w + a.x) * 2 + 1
 
 
 static func cell_center(c: Vector2i, y := EXP_Y) -> Vector3:
@@ -150,7 +168,7 @@ static func cell_of(m: Dictionary, pos: Vector3) -> Vector2i:
 
 
 ## Shortest route between two cells (breadth-first search; the grid is tiny).
-static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+static func path(m: Dictionary, a: Vector2i, b: Vector2i, through_doors := false) -> Array[Vector2i]:
 	var w: int = m.w
 	var prev := {}
 	prev[a] = a
@@ -160,7 +178,7 @@ static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 		var c: Vector2i = queue[head]
 		head += 1
 		for d in DIRS:
-			if open_between(m, c, d) and not prev.has(c + d):
+			if open_between(m, c, d, through_doors) and not prev.has(c + d):
 				prev[c + d] = c
 				queue.append(c + d)
 	var out: Array[Vector2i] = []
@@ -175,8 +193,8 @@ static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 
 
 ## The next point to head for when walking from `from` to `to` through the maze.
-static func next_step(m: Dictionary, from: Vector3, to: Vector3) -> Vector3:
-	var route := path(m, cell_of(m, from), cell_of(m, to))
+static func next_step(m: Dictionary, from: Vector3, to: Vector3, through_doors := false) -> Vector3:
+	var route := path(m, cell_of(m, from), cell_of(m, to), through_doors)
 	if route.size() <= 1:
 		return to
 	return cell_center(route[1], from.y)

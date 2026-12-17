@@ -25,6 +25,7 @@ Everything is gray boxes on purpose. Don't add art until that answer is yes.
 | B | Open the military store (on the roof only) |
 | E | Use the panel inside an elevator (pick a floor, close/open the doors), a stairwell, or a zipline post |
 | F | Flashlight on/off (25 s battery, charges back up while off) |
+| E (on a floor) | Close or open the nearest door, or flip the breaker box |
 | R | Host only: start a new run after the crew is overrun |
 
 ## The run
@@ -205,6 +206,13 @@ The mazes are gone. Every floor is now laid out like a real building.
 - A Glimmer caught in any switched-on beam freezes solid and can't blink. It replaces the old rule (two players staring at it), which felt too close to a famous monster from another game, and it works solo too.
 - Walls and furniture block the beam. The host counts every battery itself, so a hacked client can't keep a beam on forever.
 - The point: one player holds the light while a teammate closes in with the prod, and the battery forces you to time it.
+
+## Doors and the breaker box (build 22)
+- Every doorway now has a real door that swings into its room. Stand within 2 m and press **E** to close or open it. It won't close on anyone or anything standing in the doorway.
+- A closed door is solid, and specimens can't route through it, so you can shut a Brute or a Skitter in a room, or shut yourself in. A Stalker plans straight through closed doors and smashes one open after pounding on it for 3 seconds.
+- Every floor has one **breaker box** in a utility room (boiler room, janitor's closet, supply room, security office or lockers) with an orange BREAKER sign. **E** there cuts or restores the floor's lights.
+- In the dark a Stalker only finds you within 8 m, or 30 m if your flashlight is on. Cutting the power is a way to lose a Stalker, but you have to work by flashlight, and the battery is short.
+- Why: you asked for real places you can interact with. Doors and breakers are things every real building has, and they give the crew choices during a chase.
 
 ## Not in yet (next steps, in order)
 

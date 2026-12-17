@@ -33,14 +33,14 @@ const KINDS := {
 	"stairwell": {"label": "Stairwell", "sizes": ["s"], "floor": Color(0.45, 0.45, 0.47), "fk": "metal", "items": ["stairs", "pipes"], "fill": 1.0},
 	"janitor": {"label": "Janitor's Closet", "sizes": ["s"], "floor": Color(0.4, 0.42, 0.4), "fk": "tile", "items": ["shelf", "mop_sink", "crates"], "fill": 0.7},
 	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.7},
-	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "breaker"], "fill": 0.8},
+	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "pipes"], "fill": 0.8},
 	# Office tower (our building)
 	"office": {"label": "Office", "sizes": ["s"], "floor": Color(0.35, 0.38, 0.45), "fk": "cloth", "items": ["desk", "cabinet", "plant", "bookshelf"], "fill": 0.6},
 	"open_office": {"label": "Open Office", "sizes": ["m", "l"], "floor": Color(0.33, 0.36, 0.44), "fk": "cloth", "items": ["desk", "desk", "cabinet", "plant"], "fill": 0.7},
 	"conference": {"label": "Conference Room", "sizes": ["s", "m"], "floor": Color(0.3, 0.32, 0.4), "fk": "cloth", "items": ["meeting_table", "whiteboard", "plant"], "fill": 0.6},
 	"break_room": {"label": "Break Room", "sizes": ["s", "m"], "floor": Color(0.7, 0.66, 0.6), "fk": "tile", "items": ["kitchen", "vending", "cafe_table", "sofa"], "fill": 0.7},
 	"copy_room": {"label": "Copy Room", "sizes": ["s"], "floor": Color(0.5, 0.5, 0.52), "fk": "tile", "items": ["copier", "shelf", "cabinet"], "fill": 0.6},
-	"server_room": {"label": "Server Room", "sizes": ["s", "m"], "floor": Color(0.25, 0.27, 0.3), "fk": "metal", "items": ["server", "server", "breaker"], "fill": 0.9},
+	"server_room": {"label": "Server Room", "sizes": ["s", "m"], "floor": Color(0.25, 0.27, 0.3), "fk": "metal", "items": ["server", "server", "rack"], "fill": 0.9},
 	# Hospital
 	"patient_room": {"label": "Patient Room", "sizes": ["s"], "floor": Color(0.75, 0.82, 0.8), "fk": "tile", "items": ["bed", "cabinet", "chair"], "fill": 0.6},
 	"ward": {"label": "Ward", "sizes": ["m", "l"], "floor": Color(0.72, 0.8, 0.78), "fk": "tile", "items": ["bed", "bed", "curtain", "chair"], "fill": 0.7},
@@ -60,7 +60,7 @@ const KINDS := {
 	"cafe": {"label": "Cafe", "sizes": ["s", "m"], "floor": Color(0.55, 0.4, 0.3), "fk": "wood", "items": ["kitchen", "cafe_table", "counter"], "fill": 0.7},
 	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
 	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker"], "fill": 0.7},
-	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "crates", "breaker"], "fill": 0.7},
+	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "crates", "shelf"], "fill": 0.7},
 	# Amusement park
 	"arcade": {"label": "Arcade", "sizes": ["m", "l"], "floor": Color(0.2, 0.12, 0.3), "fk": "cloth", "items": ["arcade", "arcade", "arcade", "prize_shelf"], "fill": 0.8},
 	"gift_shop": {"label": "Gift Shop", "sizes": ["s", "m"], "floor": Color(0.9, 0.75, 0.55), "fk": "wood", "items": ["toy_shelf", "rack", "counter"], "fill": 0.7},
@@ -68,7 +68,7 @@ const KINDS := {
 	"lockers": {"label": "Staff Lockers", "sizes": ["s"], "floor": Color(0.5, 0.55, 0.6), "fk": "tile", "items": ["locker", "bench", "locker"], "fill": 0.8},
 	"first_aid": {"label": "First Aid", "sizes": ["s"], "floor": Color(0.85, 0.85, 0.88), "fk": "tile", "items": ["bed", "cabinet", "cart"], "fill": 0.7},
 	"costumes": {"label": "Costume Storage", "sizes": ["s", "m"], "floor": Color(0.5, 0.35, 0.5), "fk": "wood", "items": ["rack", "rack", "crates"], "fill": 0.8},
-	"control_room": {"label": "Ride Control", "sizes": ["s"], "floor": Color(0.25, 0.25, 0.3), "fk": "metal", "items": ["monitors", "breaker", "server"], "fill": 0.8},
+	"control_room": {"label": "Ride Control", "sizes": ["s"], "floor": Color(0.25, 0.25, 0.3), "fk": "metal", "items": ["monitors", "server", "rack"], "fill": 0.8},
 	"funhouse": {"label": "Funhouse", "sizes": ["m", "l"], "floor": Color(0.9, 0.3, 0.5), "fk": "paint", "items": ["mirror", "mirror", "clown"], "fill": 0.7},
 }
 
@@ -447,6 +447,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 	var span := 2 * ST
 	var jamb := (span - DOOR_W) / 2
 	var signs: Array = []
+	var doors: Array = []
 	for dd in plan.doors:
 		var dl := door_line(plan, dd[0], dd[1])
 		var mid: float = (dl.a + 1) * ST
@@ -466,6 +467,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 		var out := Vector3(d.x, 0, d.y) * 0.35
 		var sp := (Vector3(ln, y0 + DOOR_H + 0.35, mid) if dl.vertical else Vector3(mid, y0 + DOOR_H + 0.35, ln)) + out
 		signs.append(Level.label(root, room_label(plan, ri), sp, 30, Color(1.0, 0.95, 0.8)))
+		doors.append(_door_leaf(root, dl, mid, ln, y0, d))
 	# Room floors (thin coloured overlays) and hallway floor, merged along rows.
 	for sy in sh:
 		var k := 0
@@ -487,8 +489,55 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				col = kd.floor
 				fk = kd.fk
 			Level.box(root, Vector3((start + k) * ST / 2, y0 + 0.015, (sy + 0.5) * ST), Vector3((k - start) * ST, 0.03, ST), col, false, Vector3.ZERO, 0.0, fk)
-	var props := _furnish(root, plan, y0, door_edges, seed_v)
-	return {"walls": walls, "props": props, "signs": signs}
+	var fur := _furnish(root, plan, y0, door_edges, seed_v)
+	return {"walls": walls, "props": fur.placed, "signs": signs, "doors": doors, "breaker": fur.breaker}
+
+
+## A door leaf that swings on a hinge at one side of the doorway. Open (the default) it lies
+## against the wall inside the room and doesn't collide; closed it fills the doorway.
+static func _door_leaf(root: Node3D, dl: Dictionary, mid: float, ln: float, y0: float, d: Vector2i) -> Dictionary:
+	var hinge := Node3D.new()
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	var leaf_w := DOOR_W - 0.06
+	var size := Vector3(0.08, DOOR_H - 0.04, leaf_w) if dl.vertical else Vector3(leaf_w, DOOR_H - 0.04, 0.08)
+	sh.size = size
+	cs.shape = sh
+	body.add_child(cs)
+	var leaf_c := Vector3(0, 0, DOOR_W / 2) if dl.vertical else Vector3(DOOR_W / 2, 0, 0)
+	body.position = leaf_c
+	Level.box(body, Vector3.ZERO, size, Color(0.55, 0.42, 0.3), false, Vector3.ZERO, 0.0, "wood")
+	var knob := Vector3(0.07, -0.15, leaf_w * 0.4) if dl.vertical else Vector3(leaf_w * 0.4, -0.15, 0.07)
+	Level.box(body, knob, Vector3(0.06, 0.06, 0.06) if dl.vertical else Vector3(0.06, 0.06, 0.06), Color(0.8, 0.75, 0.6), false)
+	Level.box(body, -knob, Vector3(0.06, 0.06, 0.06), Color(0.8, 0.75, 0.6), false)
+	hinge.add_child(body)
+	var edge := mid - DOOR_W / 2
+	hinge.position = Vector3(ln, y0 + DOOR_H / 2, edge) if dl.vertical else Vector3(edge, y0 + DOOR_H / 2, ln)
+	root.add_child(hinge)
+	# Swing into the room (away from the hallway or the neighbour it opens onto).
+	var open_yaw := (-float(d.x) * PI / 2) if dl.vertical else (float(d.y) * PI / 2)
+	var centre := Vector3(ln, y0 + 1.0, mid) if dl.vertical else Vector3(mid, y0 + 1.0, ln)
+	var info := {"hinge": hinge, "shape": cs, "open_yaw": open_yaw, "centre": centre}
+	set_door(info, false)
+	return info
+
+
+static func set_door(info: Dictionary, closed: bool) -> void:
+	(info.hinge as Node3D).rotation.y = 0.0 if closed else float(info.open_yaw)
+	(info.shape as CollisionShape3D).set_deferred("disabled", not closed)
+
+
+## The room that gets the floor's breaker box: a utility room if there is one.
+const POWER_ROOMS := ["boiler", "janitor", "supply", "security", "lockers", "storage", "server_room", "stairwell"]
+
+
+static func power_room(plan: Dictionary) -> int:
+	for kind in POWER_ROOMS:
+		for i in plan.rooms.size():
+			if plan.rooms[i].kind == kind:
+				return i
+	return 0
 
 
 static func _wall_between(a: int, b: int) -> bool:
@@ -504,13 +553,15 @@ static func _wall_between(a: int, b: int) -> bool:
 ## Furniture goes along the walls of each room, never in front of a doorway and never more
 ## than Props.MAX_REACH out from the wall, so the line between cell centres (which specimens walk along)
 ## and every spawn spot stays clear.
-static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dictionary, seed_v: int) -> int:
+static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dictionary, seed_v: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v * 31 + 7
 	var w: int = plan.w
 	var sw := w * SUB
 	var sh: int = int(plan.h) * SUB
 	var placed := 0
+	var breaker := {}
+	var pr := power_room(plan)
 	# For each room, its wall edges with the direction pointing into the room.
 	var spots := {}
 	for sy in sh:
@@ -535,7 +586,8 @@ static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dict
 		var used := {}
 		var list: Array = spots[r]
 		for spot in list:
-			if rng.randf() > float(kd.fill):
+			var want_breaker: bool = r == pr and breaker.is_empty()
+			if rng.randf() > float(kd.fill) and not want_breaker:
 				continue
 			var sx: int = spot[0]
 			var sy: int = spot[1]
@@ -544,15 +596,20 @@ static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dict
 			if (sx + sy) % 2 == 1 or used.has(Vector2i(sx, sy)):
 				continue
 			used[Vector2i(sx, sy)] = true
-			var item: String = items[n % items.size()]
-			n += 1
+			var item: String = "breaker" if want_breaker else items[n % items.size()]
+			if not want_breaker:
+				n += 1
 			# Wall point (middle of the edge) and the frame: `inw` points into the room.
 			var centre := Vector3((sx + 0.5) * ST, y0, (sy + 0.5) * ST)
 			var wallp := centre + Vector3(d.x, 0, d.y) * (ST / 2)
 			var inw := -Vector3(d.x, 0, d.y)
 			var along := Vector3(-inw.z, 0, inw.x)
 			placed += Props.place(root, item, wallp + inw * Props.WALL_GAP, along, inw, rng)
-	return placed
+			if want_breaker:
+				var front := wallp + inw * (Props.WALL_GAP + 0.35) + Vector3.UP * 1.4
+				breaker = {"pos": front, "room": r,
+					"label": Level.label(root, "BREAKER\nE: power", front + Vector3.UP * 0.75, 30, Color(1.0, 0.6, 0.3))}
+	return {"placed": placed, "breaker": breaker}
 
 
 static func _near_door(door_edges: Dictionary, sx: int, sy: int, d: Vector2i) -> bool:

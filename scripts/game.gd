@@ -26,6 +26,12 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const ROOM_DOOR_REACH := 2.0     # how close you stand to a room door to open or close it with E
+const ROOM_DOOR_CLEAR := 0.9     # a door won't close on anything closer than this to its middle
+const ROOM_DOOR_FORCE := 3.0     # a hunter pounding on a closed room door this long smashes it open
+const BREAKER_REACH := 1.8
+const DARK_HUNT_RANGE := 8.0     # with the power cut, a Stalker only finds you this close...
+const LIT_HUNT_RANGE := 30.0     # ...unless your flashlight is on
 const SPAWN_JITTER := 0.75      # specimens appear up to this far from a cell's centre (furniture stays further out)
 const STAIR_SPREAD := 0.9       # how far from the stairwell's centre people and cargo arrive
 const BRIEFING_SECONDS := 6.0
@@ -69,6 +75,9 @@ var run_noted := false        # the end of this run has been counted toward the 
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
+var room_doors := PackedByteArray()   # the active floor's room doors: 1 = closed (host decides, everyone copies)
+var room_bash := {}           # host only: door index -> seconds a hunter has been pounding on it
+var power := true             # the active floor's lights (the breaker box)
 var stalker_t := 0.0          # host only
 var lost_reason := ""         # why the run ended (shown on the loss screen)
 var day_note := ""            # extra line for the day summary (deaths and the bank cut)
@@ -533,8 +542,13 @@ func _build_floor(idx: int, seed_v: int) -> void:
 	active_floor = idx
 	floor_seed = seed_v
 	doors[1] = false
+	room_doors = PackedByteArray()
+	room_bash.clear()
+	power = true
 	if idx >= 0:
 		floor_info = Floors.build(world_node, idx, seed_v)
+		room_doors.resize(floor_info.parts.doors.size())
+		floor_info.maze["shut"] = {}
 	_apply_doors()
 
 
@@ -568,6 +582,110 @@ func set_door(where: int, closed: bool) -> void:
 		hud.refresh_elevator()
 
 
+# --- Room doors and the breaker box -------------------------------------------
+
+## The room door nearest to `pos` within reach on the active floor, or -1.
+func room_door_near(pos: Vector3) -> int:
+	if floor_info.is_empty():
+		return -1
+	var best := -1
+	var best_d := ROOM_DOOR_REACH
+	var list: Array = floor_info.parts.doors
+	for i in list.size():
+		var c: Vector3 = list[i].centre
+		var d := Vector2(pos.x - c.x, pos.z - c.z).length()
+		if d < best_d and absf(pos.y - c.y) < 2.0:
+			best_d = d
+			best = i
+	return best
+
+
+func room_door_closed(i: int) -> bool:
+	return i >= 0 and i < room_doors.size() and room_doors[i] == 1
+
+
+## Why door `i` can't be closed right now ("" = it can). Opening always works.
+func room_door_problem(i: int) -> String:
+	if room_door_closed(i):
+		return ""
+	var c: Vector3 = floor_info.parts.doors[i].centre
+	var bodies: Array[Node3D] = []
+	for pl in players_root.get_children():
+		bodies.append(pl)
+	for sp in specimens():
+		bodies.append(sp)
+	for b in bodies:
+		if Vector2(b.global_position.x - c.x, b.global_position.z - c.z).length() < ROOM_DOOR_CLEAR and absf(b.global_position.y - c.y) < 2.0:
+			return "Something is standing in the doorway."
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_room_door(i: int) -> void:
+	if not multiplayer.is_server() or phase == Phase.LOST:
+		return
+	var p := get_player(_sender())
+	if p == null or is_dead(p.peer_id) or i < 0 or i >= room_doors.size() or room_door_near(p.global_position) != i:
+		return
+	var why := room_door_problem(i)
+	if why != "":
+		notify.rpc_id(p.peer_id, why)
+		return
+	set_room_door.rpc(i, not room_door_closed(i))
+
+
+@rpc("authority", "call_local", "reliable")
+func set_room_door(i: int, closed: bool) -> void:
+	_apply_room_door(i, closed)
+
+
+func _apply_room_door(i: int, closed: bool) -> void:
+	if i < 0 or i >= room_doors.size():
+		return
+	room_doors[i] = 1 if closed else 0
+	room_bash.erase(i)
+	var info: Dictionary = floor_info.parts.doors[i]
+	FloorPlan.set_door(info, closed)
+	var dd: Array = floor_info.maze.doors[i]
+	var key := Floors.edge_id(floor_info.maze, dd[0], dd[1])
+	if closed:
+		floor_info.maze.shut[key] = true
+	else:
+		floor_info.maze.shut.erase(key)
+
+
+func near_breaker(pos: Vector3) -> bool:
+	if floor_info.is_empty() or floor_info.parts.breaker.is_empty():
+		return false
+	return pos.distance_to(floor_info.parts.breaker.pos) < BREAKER_REACH + 1.0 \
+		and Vector2(pos.x - floor_info.parts.breaker.pos.x, pos.z - floor_info.parts.breaker.pos.z).length() < BREAKER_REACH
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_breaker() -> void:
+	if not multiplayer.is_server() or phase == Phase.LOST:
+		return
+	var p := get_player(_sender())
+	if p == null or is_dead(p.peer_id) or not near_breaker(p.global_position):
+		return
+	set_power.rpc(not power)
+
+
+@rpc("authority", "call_local", "reliable")
+func set_power(on: bool) -> void:
+	power = on
+	if hud:
+		hud.toast("The lights come back on." if on else "The power is cut. It's dark down here, and dark is safer from a Stalker.")
+
+
+## How far away a hunter can find this player: the whole floor normally, close by in the dark,
+## further if their flashlight gives them away.
+func hunt_range_for(p: Player) -> float:
+	if power or active_floor < 0:
+		return Specimen.HUNT_RANGE
+	return LIT_HUNT_RANGE if torch_lit(p) else DARK_HUNT_RANGE
+
+
 func toggle_elevator() -> void:
 	if hud.elevator_open:
 		close_elevator()
@@ -592,6 +710,17 @@ func toggle_elevator() -> void:
 		request_zip.rpc_id(1)
 		return
 	if cab_of(p.global_position) < 0 and not in_stairwell(p.global_position):
+		if near_breaker(p.global_position):
+			request_breaker.rpc_id(1)
+			return
+		var rd := room_door_near(p.global_position)
+		if rd >= 0:
+			var why := room_door_problem(rd)
+			if why != "":
+				hud.toast(why)
+			else:
+				request_room_door.rpc_id(1, rd)
+			return
 		hud.toast("Step inside the elevator or the stairwell and press E, or stand at a zipline post and press E.")
 		return
 	if hud.shop_open:
@@ -1005,7 +1134,7 @@ func _state_dict() -> Dictionary:
 	return {"day": day, "phase": int(phase), "phase_t": phase_t, "time_left": time_left,
 		"earned": earned_today, "bank": credits, "delivered": delivered,
 		"upgrades": upgrades, "daylight": daylight_bought,
-		"floor": active_floor, "fseed": floor_seed, "doors": doors,
+		"floor": active_floor, "fseed": floor_seed, "doors": doors, "rdoors": room_doors, "power": power,
 		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note, "tv": tv_table, "seen": seen.keys()}
 
 
@@ -1023,6 +1152,11 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	if st.floor != active_floor or st.fseed != floor_seed:
 		_build_floor(st.floor, st.fseed)
 	doors = st.doors.duplicate()
+	var rd: PackedByteArray = st.get("rdoors", PackedByteArray())
+	for i in mini(rd.size(), room_doors.size()):
+		if rd[i] != room_doors[i]:
+			_apply_room_door(i, rd[i] == 1)
+	power = bool(st.get("power", true))
 	hp = st.hp.duplicate()
 	dead = st.dead.duplicate()
 	lost_reason = st.lost
@@ -1241,6 +1375,19 @@ func _tick_danger(dt: float) -> void:
 			stalker_t = 0.0
 			if hunters().size() < stalker_target(day_progress(), active_floor):
 				spawn_specimen("stalker", 18.0)
+	if active_floor >= 0 and room_doors.size() > 0:
+		for i in room_doors.size():
+			if room_doors[i] == 0:
+				continue
+			var c: Vector3 = floor_info.parts.doors[i].centre
+			var pounding := false
+			for h in hunters():
+				if not h.is_stunned() and Vector2(h.global_position.x - c.x, h.global_position.z - c.z).length() < 1.6:
+					pounding = true
+			room_bash[i] = float(room_bash.get(i, 0.0)) + dt if pounding else maxf(0.0, float(room_bash.get(i, 0.0)) - dt)
+			if room_bash[i] >= ROOM_DOOR_FORCE:
+				set_room_door.rpc(i, false)
+				_broadcast("Something smashed a door open!")
 	if active_floor >= 0 and doors[1] and floor_info.has("cab"):
 		var door_pos: Vector3 = floor_info.cab.door.global_position
 		var pounding := false
@@ -1461,6 +1608,10 @@ func _update_light() -> void:
 	var t := day_progress()
 	Level.apply_time(t)
 	if floor_info.has("lights"):
+		for l in floor_info.lights:
+			(l as OmniLight3D).visible = power
+		if not power:
+			return
 		var energy := Floors.light_energy(t)
 		var col := Floors.light_color(active_floor, t)
 		var late := smoothstep(0.7, 1.0, t)
@@ -1870,6 +2021,93 @@ func _selftest() -> void:
 	buddy3.queue_free()
 	if is_instance_valid(hauler):
 		hauler.queue_free()
+	await get_tree().physics_frame
+	print("Room doors and the breaker box:")
+	for sp in specimens():
+		sp.free()   # the floor's own specimens wander at random; these checks place their own
+	var mz: Dictionary = floor_info.maze
+	var rdl: Array = floor_info.parts.doors
+	var all_open: bool = rdl.size() == mz.doors.size() and rdl.size() > 0
+	for i in rdl.size():
+		all_open = all_open and room_doors[i] == 0 and (rdl[i].shape as CollisionShape3D).disabled
+	_check(all_open, "every doorway has a door, and they all start open (%d doors)" % rdl.size())
+	var swing_ok := true
+	for i in rdl.size():
+		var leaf: Node3D = (rdl[i].hinge as Node3D).get_child(0)
+		var od: Vector2i = mz.doors[i][1]
+		var off: Vector3 = leaf.global_position - (rdl[i].centre as Vector3)
+		swing_ok = swing_ok and off.dot(Vector3(od.x, 0, od.y)) < -0.5
+	_check(swing_ok, "open doors swing into their room, out of the hallway")
+	var di := -1
+	for r in mz.rooms:
+		if r.doors.size() == 1 and di < 0:
+			for k in mz.doors.size():
+				if mz.doors[k][0] == r.doors[0][0] and mz.doors[k][1] == r.doors[0][1]:
+					di = k
+	var dcell: Vector2i = mz.doors[di][0]
+	var ddir: Vector2i = mz.doors[di][1]
+	var dc: Vector3 = rdl[di].centre
+	var outward := Vector3(ddir.x, 0, ddir.y)
+	p.global_position = Vector3(dc.x, Floors.EXP_Y + 0.05, dc.z) + outward * 1.3
+	_check(room_door_near(p.global_position) == di, "standing in front of a door, E reaches that door")
+	var blocker := specimen_spawner.spawn(["RD1", "skitter", dc]) as Specimen
+	_check(room_door_problem(di) != "", "a door won't close on something standing in the doorway")
+	blocker.free()
+	_check(room_door_problem(di) == "", "with the doorway clear it can close")
+	request_room_door.rpc_id(1, di)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(room_door_closed(di) and not (rdl[di].shape as CollisionShape3D).disabled, "E closes it, and the closed door is solid")
+	var dq := PhysicsRayQueryParameters3D.create(dc + outward * 1.0, dc - outward * 1.0)
+	_check(not get_world_3d().direct_space_state.intersect_ray(dq).is_empty(), "nothing gets through a closed doorway")
+	_check(not Floors.open_between(mz, dcell, ddir) and Floors.open_between(mz, dcell, ddir, true),
+		"a closed door cuts the route for specimens, but a hunter still plans through it")
+	_check(Floors.path(mz, dcell, Vector2i(0, 0)).is_empty() and not Floors.path(mz, dcell, Vector2i(0, 0), true).is_empty(),
+		"a one-door room is shut off while its door is closed")
+	var basher := specimen_spawner.spawn(["RD2", "stalker", dc - outward * 1.0]) as Specimen
+	await get_tree().physics_frame
+	_tick_danger(1.0)
+	_check(room_door_closed(di), "a Stalker pounding on it for a moment doesn't get through yet")
+	_tick_danger(ROOM_DOOR_FORCE)
+	_check(not room_door_closed(di) and Floors.open_between(mz, dcell, ddir), "after %d seconds of pounding it smashes the door open" % int(ROOM_DOOR_FORCE))
+	basher.free()
+	request_room_door.rpc_id(1, di)
+	request_room_door.rpc_id(1, di)
+	_check(not room_door_closed(di), "E again opens it")
+	var bk: Dictionary = floor_info.parts.breaker
+	_check(not bk.is_empty() and FloorPlan.POWER_ROOMS.has(mz.rooms[bk.room].kind) and bk.room == FloorPlan.power_room(mz),
+		"the floor has a breaker box in its %s" % (FloorPlan.room_label(mz, bk.room) if not bk.is_empty() else "(none)"))
+	var util_ok := true
+	for f in Floors.LIST.size():
+		for sd in 3:
+			var ufp := Floors.plan_for(f, 900 + sd * 13 + f)
+			util_ok = util_ok and FloorPlan.power_room(ufp) >= 0 and ufp.rooms[FloorPlan.power_room(ufp)].kind != "stairwell"
+	_check(util_ok, "every floor in every building has a utility room to hold its breaker box")
+	p.global_position = Vector3(bk.pos.x, Floors.EXP_Y + 0.05, bk.pos.z)
+	_check(near_breaker(p.global_position) and room_door_near(p.global_position) == -1 or near_breaker(p.global_position),
+		"standing at the breaker box, E reaches it")
+	request_breaker.rpc_id(1)
+	_update_light()
+	_check(not power and not (floor_info.lights[0] as OmniLight3D).visible, "E at the breaker cuts the floor's lights")
+	p.torch_on = false
+	_check(hunt_range_for(p) == DARK_HUNT_RANGE, "in the dark a Stalker only finds you up close (%d m)" % int(DARK_HUNT_RANGE))
+	var far_cell := Vector3.INF
+	for cc in floor_info.cells:
+		var dd2: float = (cc as Vector3).distance_to(p.global_position)
+		if dd2 > DARK_HUNT_RANGE + 3.0 and dd2 < LIT_HUNT_RANGE - 3.0:
+			far_cell = cc
+	var seeker := specimen_spawner.spawn(["RD3", "stalker", far_cell]) as Specimen
+	await get_tree().physics_frame
+	_check(seeker._hunt_target() == null, "a Stalker %.0f m away loses you in the dark" % far_cell.distance_to(p.global_position))
+	p.torch = Player.TORCH_SECONDS
+	p.torch_on = true
+	_check(seeker._hunt_target() == p, "switch your flashlight on and it finds you again")
+	p.torch_on = false
+	seeker.free()
+	request_breaker.rpc_id(1)
+	_update_light()
+	_check(power and (floor_info.lights[0] as OmniLight3D).visible and hunt_range_for(p) == Specimen.HUNT_RANGE, "E again brings the lights back")
+	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)
 	_check(travel_problem(p, 1) != "" and travel_problem(p, -1) == "", "from a floor the elevator only goes up")

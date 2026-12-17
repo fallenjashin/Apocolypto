@@ -771,6 +771,13 @@ func _process(delta: float) -> void:
 		store_hint = ""
 	if game.cab_of(p.global_position) >= 0 and not elevator_open:
 		store_hint += "\nPress E to use the elevator"
+	elif not game.in_stairwell(p.global_position) and game.active_floor >= 0:
+		if game.near_breaker(p.global_position):
+			store_hint += "\nPress E to %s" % ("cut the power (Stalkers can't see far in the dark)" if game.power else "turn the power back on")
+		else:
+			var rd: int = game.room_door_near(p.global_position)
+			if rd >= 0:
+				store_hint += "\nPress E to %s the door" % ("open" if game.room_door_closed(rd) else "close")
 	var zdest := Level.zip_dest(p.global_position)
 	if zdest >= 0 and game.cab_of(p.global_position) < 0 and not p.zipping:
 		var z: Dictionary = Level.SITES[zdest]

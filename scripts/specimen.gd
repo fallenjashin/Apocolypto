@@ -364,14 +364,14 @@ func _plan_territorial(delta: float) -> Vector3:
 ## The nearest living player on this level who isn't hiding behind closed elevator doors.
 func _hunt_target() -> Player:
 	var best: Player = null
-	var best_d := HUNT_RANGE
+	var best_d := INF
 	for p in game.alive_players():
 		if Level.floor_of(p.global_position.y) != Level.floor_of(global_position.y):
 			continue
 		if game.doors[1] and Floors.in_zone(game.floor_info.get("cab", {}), p.global_position):
 			continue
 		var d := p.global_position.distance_to(global_position)
-		if d < best_d:
+		if d < best_d and d <= game.hunt_range_for(p):
 			best_d = d
 			best = p
 	return best
@@ -402,7 +402,7 @@ func _plan_hunter(delta: float) -> Vector3:
 		return NO_PLAN
 	var step := goal
 	if not maze.is_empty():
-		step = Floors.next_step(maze, global_position, goal)
+		step = Floors.next_step(maze, global_position, goal, true)   # straight through closed doors: it smashes them
 	var dir := step - global_position
 	dir.y = 0.0
 	if dir.length() < 0.5:
