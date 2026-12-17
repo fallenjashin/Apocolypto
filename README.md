@@ -222,6 +222,14 @@ The mazes are gone. Every floor is now laid out like a real building.
 - Wheel the cart into the elevator, up to the roof and into the pen: whatever is strapped on is sold, and the cart stays for the next trip. The prod passes straight past carts.
 - Why: you asked for real places you can use during play. Hospitals have gurneys and malls have carts, and hauling is the heart of the game, so this gives the crew a way to plan a big haul instead of one specimen per trip.
 
+## Sparker (build 24)
+- A new loot specimen worth $220 that lives in the room with the floor's breaker box. There's one on most floors and two on the lower floors of the mall and the amusement park (none on the first floor of the office tower).
+- While the floor has power it is **live**: it crackles and glows, shocks anyone within 2.2 m (12 damage a second and a shove), makes holders let go, and the prod does nothing to it.
+- Cut the power at the breaker box and it goes dead. Then stun it, grab it and haul it out like anything else. If someone turns the power back on before it's stunned, it's live again.
+- On the roof there's no building power, so a Sparker is always safe up there.
+- It's a team job: cutting the power also blinds you, and Stalkers keep hunting in the dark (by flashlight they spot you from further off).
+- Why: you asked for monsters with different ways to tackle them. The Sparker turns the breaker box into part of the hunt, and it is nothing like any Lethal Company monster.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

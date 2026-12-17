@@ -516,7 +516,25 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 	for sp in counts:
 		for i in counts[sp]:
 			spawn_specimen(sp, 12.0, avoid)
+	for i in Floors.sparkers(idx):
+		_spawn_by_power("sparker")
 	_spawn_carts(idx)
+
+
+## Server only: puts a specimen in the room that holds the floor's breaker box (Sparkers live there).
+func _spawn_by_power(sp: String) -> void:
+	if active_floor < 0 or floor_info.is_empty():
+		return
+	var bk: Dictionary = floor_info.parts.get("breaker", {})
+	if bk.is_empty():
+		spawn_specimen(sp)
+		return
+	var r: Dictionary = floor_info.maze.rooms[bk.room]
+	var at := Floors.cell_center(Vector2i(r.x, r.y), Floors.EXP_Y + 1.0)
+	at += Vector3(float(int(r.w) - 1), 0.0, float(int(r.h) - 1)) * Floors.CELL / 2   # the middle of the room
+	at += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
+	next_spec_id += 1
+	specimen_spawner.spawn(["S%d" % next_spec_id, sp, at])
 
 
 ## Server only: two carts parked in the hallway outside the elevator, in the building's
@@ -902,9 +920,12 @@ func request_stun(spec_name: String) -> void:
 	var p := get_player(_sender())
 	if s == null or p == null or s.is_cart or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
 		return
+	_discover(s.species)
+	if s.live():
+		notify.rpc_id(p.peer_id, "The Sparker soaks up the jolt. Cut the power at the breaker first.")
+		return
 	s.stun_left = float(s.spec.stun) * Shop.stun_mult(upgrades)
 	s.on_stunned(p.peer_id)
-	_discover(s.species)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1688,7 +1709,11 @@ func _physics_process(delta: float) -> void:
 	for entry in respawn_queue:
 		entry[0] -= delta
 	while respawn_queue.size() > 0 and respawn_queue[0][0] <= 0.0:
-		spawn_specimen(respawn_queue.pop_front()[1])
+		var again: String = respawn_queue.pop_front()[1]
+		if again == "sparker":
+			_spawn_by_power(again)
+		else:
+			spawn_specimen(again)
 
 
 ## Host only: keeps its own copy of every flashlight battery, fed by the synced on/off switch.
@@ -1727,6 +1752,16 @@ func _watchdog(t: float) -> void:
 	get_tree().create_timer(t).timeout.connect(func():
 		print("TEST FAIL: timed out in ", test_mode)
 		get_tree().quit(1))
+
+
+## The cells a floor-plan room covers (tests only).
+func _room_cells(room: int) -> Array[Vector2i]:
+	var r: Dictionary = floor_info.maze.rooms[room]
+	var out: Array[Vector2i] = []
+	for y in int(r.h):
+		for x in int(r.w):
+			out.append(Vector2i(int(r.x) + x, int(r.y) + y))
+	return out
 
 
 func _check(ok: bool, what: String) -> void:
@@ -2044,7 +2079,11 @@ func _selftest() -> void:
 		"loot standing in the stairwell comes along")
 	var crowded := false
 	for sp in specimens():
-		if not came_along.has(sp) and not sp.is_cart and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
+		var near_stairs := sp.global_position.distance_to(floor_info.stairs.zone_c)
+		if sp.species == "sparker":   # Sparkers live by the breaker and never chase: just not on top of the stairs
+			if near_stairs < Specimen.ZAP_RADIUS * 2.0:
+				crowded = true
+		elif not came_along.has(sp) and not sp.is_cart and near_stairs < 12.0:
 			crowded = true
 	_check(not crowded, "no specimens are waiting right at the bottom of the stairs")
 	request_stairs.rpc_id(1, -1)
@@ -2228,6 +2267,47 @@ func _selftest() -> void:
 	for site in Specimen.CARTS.size():
 		looks_ok = looks_ok and String(Specimen.CARTS[site].label) != ""
 	_check(looks_ok and Specimen.CARTS[1].label == "Gurney" and Specimen.CARTS[2].label == "Shopping cart", "the hospital has gurneys and the mall has shopping carts")
+	print("Sparker:")
+	_check(Floors.sparkers(0) == 0 and Floors.sparkers(1) == 1 and Floors.sparkers(Floors.site_floors(3)[1]) == 2,
+		"none on the first floor, one on most floors, two deep in the mall and the park")
+	_spawn_by_power("sparker")
+	var spk: Specimen = null
+	for sp in specimens():
+		if sp.species == "sparker":
+			spk = sp
+	var bk_room: int = floor_info.parts.breaker.room
+	_check(spk != null and Floors.cell_of(floor_info.maze, spk.global_position) in _room_cells(bk_room),
+		"it spawns in the room with the breaker box")
+	var hp0 := hp_of(1)
+	p.global_position = spk.global_position + Vector3(1.2, -0.95, 0)
+	p.velocity = Vector3.ZERO
+	spk.zap_cd = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(spk.live() and spk.mood == 4 and hp_of(1) < hp0, "with the power on it shocks you up close (%d hp lost)" % roundi(hp0 - hp_of(1)))
+	hp[1] = MAX_HP
+	_place_near(p, spk)
+	request_stun.rpc_id(1, String(spk.name))
+	_check(spk.stun_left == 0.0, "the prod does nothing while the power is on")
+	set_power.rpc(false)   # as if someone flipped the breaker
+	_check(not power and not spk.live(), "cut the power and it goes dead")
+	hp0 = hp_of(1)
+	spk.zap_cd = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(hp_of(1) == hp0 and spk.mood != 4, "dead, it doesn't shock anyone")
+	_place_near(p, spk)
+	request_stun.rpc_id(1, String(spk.name))
+	_check(spk.stun_left > 0.0, "and now the prod stuns it")
+	request_grab.rpc_id(1, String(spk.name), true)
+	_check(1 in spk.held_by, "so you can carry it away")
+	request_grab.rpc_id(1, String(spk.name), false)
+	set_power.rpc(true)
+	spk.stun_left = 0.0
+	spk.global_position = Vector3(9.5, 1.0, 3.0)   # on the roof, outside the pen
+	_check(power and not spk.live(), "on the roof there's no building power, so it's safe there")
+	spk.free()
+	hp[1] = MAX_HP
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)

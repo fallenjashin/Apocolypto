@@ -288,7 +288,7 @@ func refresh_tv() -> void:
 	for c in tv_list.get_children():
 		tv_list.remove_child(c)
 		c.queue_free()
-	for sp in ["skitter", "brute", "glimmer", "stalker"]:
+	for sp in ["skitter", "brute", "glimmer", "sparker", "stalker"]:
 		var d: Dictionary = Specimen.SPECIES[sp]
 		var bounty := "no bounty" if int(d.value) == 0 else "$%d" % int(d.value)
 		var b := Button.new()

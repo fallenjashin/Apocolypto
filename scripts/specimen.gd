@@ -13,6 +13,10 @@ const SPECIES := {
 		"speed": 2.5, "stun": 9.0, "struggle": 1700.0, "value": 150, "temper": "territorial"},
 	"glimmer": {"label": "Glimmer", "color": Color(0.5, 0.6, 1.0), "size": 0.5, "mass": 10.0,
 		"speed": 10.0, "stun": 3.5, "struggle": 1500.0, "value": 350, "temper": "shy", "volatile": true, "blinker": true},
+	# Lives on the building's power: while the floor has power it shocks anyone close and the prod
+	# does nothing. Cut the breaker first.
+	"sparker": {"label": "Sparker", "color": Color(1.0, 0.85, 0.2), "size": 0.7, "mass": 25.0,
+		"speed": 3.0, "stun": 6.0, "struggle": 1200.0, "value": 220, "temper": "charged"},
 	# Not loot: a hunter that stalks the crew. It can be stunned but never captured or sold.
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
@@ -38,6 +42,7 @@ const INFO := {
 	"skitter": {"blurb": "small, fast and jumpy"},
 	"brute": {"blurb": "huge, slow and territorial"},
 	"glimmer": {"blurb": "rare, blinks away, unstable"},
+	"sparker": {"blurb": "lives on the building's power"},
 	"stalker": {"blurb": "a hunter. Can't be captured"},
 	"cart": {"blurb": "push it; it carries two stunned specimens"},
 }
@@ -48,6 +53,7 @@ const TEMPERS := {
 	"territorial": {"name": "TERRITORIAL", "hint": "Ignores you until stunned, then hunts whoever stunned it."},
 	"hunter": {"name": "HUNTER", "hint": "Hunts the crew and hits hard. A prod stuns it for 4 s. It can't be captured."},
 	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
+	"charged": {"name": "CHARGED", "hint": "While the floor has power it shocks anyone close and shrugs off the prod. Cut the breaker (E) first."},
 	"cart": {"name": "CART", "hint": "Hold right click to push. Drop a stunned specimen beside it to strap it on (two at most)."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
@@ -63,6 +69,10 @@ const CHARGE_SPEED := 1.8     # a provoked Brute's speed multiplier (it is slowe
 const CHARGE_TIME := 10.0     # how long it hunts before calming down
 const SLAM_DIST := 1.6
 const SLAM_PUSH := 9.0
+const ZAP_RADIUS := 2.2       # a live Sparker shocks everyone this close...
+const ZAP_DAMAGE := 12.0      # ...for this much...
+const ZAP_EVERY := 1.0        # ...this often, and makes holders let go
+const ZAP_PUSH := 6.0
 const SHY_LIGHTS := 1         # how many flashlight beams freeze a Shy specimen (see Player.TORCH_*)
 const FUSE_TIME := 3.0        # volatile specimens: seconds from waking up to exploding
 const BOOM_RADIUS := 7.0
@@ -93,6 +103,8 @@ var blink_t := 0.0           # server: >0 while the warning flicker plays
 var blink_cd := 0.0
 var fuse_t := 0.0           # synced: >0 means about to explode (volatile species only)
 var home := Vector3.ZERO
+var zap_cd := 0.0           # server: a live Sparker's time until its next shock
+var glow: OmniLight3D       # Sparkers only: lit while live, so you can see the danger
 
 var species := "skitter"
 var spec: Dictionary
@@ -139,6 +151,12 @@ func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 		_build_cart(look)
 	else:
 		_build_creature(size)
+	if str(spec.temper) == "charged":
+		glow = OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.9, 0.5)
+		glow.omni_range = 4.0
+		glow.light_energy = 0.0
+		add_child(glow)
 	tag = Label3D.new()
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = (CART_SIZE.y if is_cart else size) * 0.5 + 0.45
@@ -276,6 +294,32 @@ static func skittish_radius(players_near: int) -> float:
 	return SKITTISH_ALONE if players_near <= 1 else SKITTISH_GROUP
 
 
+## A Sparker is live while it is on a floor whose power is on. On the roof there's no
+## building power, so it is safe there.
+func live() -> bool:
+	return str(spec.temper) == "charged" and game.power and Level.floor_of(global_position.y) != 0
+
+
+## Server only: a live, awake Sparker shocks everyone close, and holders let go.
+func _zap(delta: float) -> void:
+	zap_cd -= delta
+	if zap_cd > 0.0:
+		return
+	var hit := _players_within(ZAP_RADIUS)
+	if hit.is_empty():
+		return
+	zap_cd = ZAP_EVERY
+	for p in hit:
+		var away := p.global_position - global_position
+		away.y = 0.0
+		if away.length() < 0.1:
+			away = Vector3(1, 0, 0)
+		game.shove.rpc(p.peer_id, away.normalized() * ZAP_PUSH)
+		game.damage_player(p.peer_id, ZAP_DAMAGE, "a Sparker", species)
+	if not held_by.is_empty():
+		held_by = PackedInt32Array()
+
+
 static func shy_frozen(lights: int) -> bool:
 	return lights >= SHY_LIGHTS
 
@@ -300,6 +344,9 @@ func _server_tick(delta: float) -> void:
 			if fuse_t <= 0.0:
 				_explode()
 				return
+	var shocking := live() and not is_stunned()
+	if shocking:
+		_zap(delta)
 	var holders := _live_holders()
 	if holders.size() > 0:
 		var damping := 2.0 * sqrt(SPRING_K * mass) * 0.8 / holders.size()
@@ -323,6 +370,8 @@ func _server_tick(delta: float) -> void:
 	if is_stunned() or held_by.size() > 0:
 		mood = 0
 		blink_t = 0.0
+	if shocking:
+		mood = 4
 
 
 ## Drops holders who died, left or lost their grip, and returns the ones still holding on.
@@ -643,6 +692,8 @@ func _update_visual() -> void:
 		tag.text = "%s\n%s%s" % [spec.label, what, "  [pushed x%d]" % held_by.size() if held_by.size() > 0 else ""]
 		return
 	var status := ""
+	if glow:
+		glow.light_energy = (0.6 + 0.8 * randf()) if mood == 4 else 0.0
 	if is_stunned():
 		var flick := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)
 		body_mat.emission = Color(0.4, 0.7, 1.0)
@@ -653,6 +704,10 @@ func _update_visual() -> void:
 		body_mat.emission = Color(1.0, 0.9, 0.3)
 		body_mat.emission_energy_multiplier = 0.5 + 2.5 * blink
 		status = "UNSTABLE %.1fs - STUN IT!" % fuse_t
+	elif mood == 4:
+		body_mat.emission = Color(1.0, 1.0, 0.7)
+		body_mat.emission_energy_multiplier = 1.0 + 3.0 * randf()
+		status = "LIVE! Cut the power"
 	elif mood == 3:
 		body_mat.emission = Color(0.6, 0.9, 1.0)
 		body_mat.emission_energy_multiplier = 2.5

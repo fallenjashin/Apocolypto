@@ -92,6 +92,14 @@ static func counts(f: int) -> Dictionary:
 	return out
 
 
+## Sparkers on top of the floor's mix: none on the first floor of the office tower, one on most
+## floors, two on the lower floors of the mall and the amusement park. They live by the breaker box.
+static func sparkers(f: int) -> int:
+	if f <= 0:
+		return 0
+	return 2 if site_of(f) >= 2 and local_index(f) >= 1 else 1
+
+
 ## Average payout of one specimen on this floor, in dollars.
 static func average_value(f: int) -> float:
 	var total := 0.0
