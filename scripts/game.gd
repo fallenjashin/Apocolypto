@@ -261,21 +261,30 @@ func _spawn_specimen_node(data: Variant) -> Node:
 func spawn_specimen(sp: String, min_player_dist := 12.0, avoid := Specimen.NO_PLAN) -> void:
 	if active_floor < 0 or floor_info.is_empty():
 		return
-	var cells: Array = floor_info.cells
-	var pos: Vector3 = cells.pick_random()
-	for attempt in 12:
+	# First the cells far enough from every player and from where the crew is about to arrive
+	# (the stairwell). The margin covers the jitter below, so a spawn can't drift back inside.
+	var margin := SPAWN_JITTER * 1.5
+	var ok: Array = []
+	for c in floor_info.cells:
+		var good := true
+		for pl in players_root.get_children():
+			if (pl as Node3D).global_position.distance_to(c) < min_player_dist + margin:
+				good = false
+		if is_finite(avoid.x) and avoid.distance_to(c) < min_player_dist + margin:
+			good = false
+		if good:
+			ok.append(c)
+	if ok.is_empty():
+		ok = floor_info.cells   # a tiny floor packed with people: anywhere will have to do
+	var pos: Vector3 = ok.pick_random()
+	for attempt in 12:   # then try not to stack two specimens on one spot
 		var clear := true
 		for s in specimens():
 			if s.global_position.distance_to(pos) < 2.0:
 				clear = false
-		for c in players_root.get_children():
-			if (c as Node3D).global_position.distance_to(pos) < min_player_dist:
-				clear = false
-		if is_finite(avoid.x) and avoid.distance_to(pos) < min_player_dist:
-			clear = false   # where the crew is about to arrive (the stairwell)
 		if clear:
 			break
-		pos = cells.pick_random()
+		pos = ok.pick_random()
 	pos += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
 	next_spec_id += 1
 	specimen_spawner.spawn(["S%d" % next_spec_id, sp, pos])
@@ -1763,10 +1772,13 @@ func _selftest() -> void:
 	_check(counts == Floors.counts(0), "the floor is stocked with its mix %s" % str(counts))
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
-	for sp in specimens():
-		ray.exclude.append(sp.get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+	for sp in specimens_root.get_children():   # (including ones freed this frame, which still have bodies)
+		ray.exclude.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+	for c in players_root.get_children():
+		ray.exclude.append((c as Player).get_rid())
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor")
+	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor%s" % (
+		"" if floor_hit.is_empty() else " (hit %s at y %.2f)" % [floor_hit.collider.name, floor_hit.position.y]))
 	# The built floor: doorways are open, walls are solid, and no furniture sits on a spawn spot.
 	var fp: Dictionary = floor_info.maze
 	var space := get_world_3d().direct_space_state
