@@ -1,0 +1,570 @@
+class_name FloorPlan
+extends RefCounted
+## Real floor plans instead of mazes. A floor is still a grid of 6 m cells (so pathfinding,
+## seeds and the tests keep working), but now the cells are grouped into CORRIDORS and ROOMS:
+## a hallway runs along the west and east sides and across every third row, and the bands
+## between hallways are cut into rooms (restrooms, offices, wards, shops...) that open onto a
+## hallway through a doorway. Every peer builds the same plan from the same seed.
+##
+## Geometry is drawn on a finer grid of 1.5 m "subtiles" (4 per cell). That lets a hallway be
+## 3 m wide instead of 6 m: the outer strips of a hallway cell belong to the room beside it.
+##
+## The plan dictionary is a superset of the old maze: {w, h, e, s} still mean "open to the
+## east / south neighbour", so Floors.path / next_step / reachable_cells work unchanged.
+## Extra keys: room (per cell: -1 hallway, else room index), rooms (list of room dicts),
+## doors (list of [cell, dir]), sub (per subtile: region), logic (per subtile: which cell
+## stands for that spot in pathfinding).
+
+const SUB := 4                  # subtiles per cell side
+const ST := 1.5                 # subtile size (CELL / SUB)
+const HALL := -1                # region id of a hallway
+const SOLID := -3               # region id of solid wall filler
+const DOOR_W := 2.0             # doorway width (a Brute is 1.3 m)
+const DOOR_H := 2.5
+const DEEP_ROOM := 0.35         # chance a 2-row band gets one deep room instead of two shallow ones
+const SECOND_DOOR := 0.25       # chance a room gets a second doorway (makes loops for chases)
+
+## What each kind of room is called, which sizes it comes in ("s" one cell, "m" two cells,
+## "l" three or more), its floor, and the furniture placed along its walls.
+const KINDS := {
+	# Everywhere
+	"restroom_m": {"label": "Men's Restroom", "sizes": ["s"], "floor": Color(0.82, 0.84, 0.86), "fk": "tile", "items": ["stall", "stall", "sink"], "fill": 0.8},
+	"restroom_w": {"label": "Women's Restroom", "sizes": ["s"], "floor": Color(0.84, 0.82, 0.86), "fk": "tile", "items": ["stall", "stall", "sink"], "fill": 0.8},
+	"stairwell": {"label": "Stairwell", "sizes": ["s"], "floor": Color(0.45, 0.45, 0.47), "fk": "metal", "items": ["stairs", "pipes"], "fill": 1.0},
+	"janitor": {"label": "Janitor's Closet", "sizes": ["s"], "floor": Color(0.4, 0.42, 0.4), "fk": "tile", "items": ["shelf", "mop_sink", "crates"], "fill": 0.7},
+	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.7},
+	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "breaker"], "fill": 0.8},
+	# Office tower (our building)
+	"office": {"label": "Office", "sizes": ["s"], "floor": Color(0.35, 0.38, 0.45), "fk": "cloth", "items": ["desk", "cabinet", "plant", "bookshelf"], "fill": 0.6},
+	"open_office": {"label": "Open Office", "sizes": ["m", "l"], "floor": Color(0.33, 0.36, 0.44), "fk": "cloth", "items": ["desk", "desk", "cabinet", "plant"], "fill": 0.7},
+	"conference": {"label": "Conference Room", "sizes": ["s", "m"], "floor": Color(0.3, 0.32, 0.4), "fk": "cloth", "items": ["meeting_table", "whiteboard", "plant"], "fill": 0.6},
+	"break_room": {"label": "Break Room", "sizes": ["s", "m"], "floor": Color(0.7, 0.66, 0.6), "fk": "tile", "items": ["kitchen", "vending", "cafe_table", "sofa"], "fill": 0.7},
+	"copy_room": {"label": "Copy Room", "sizes": ["s"], "floor": Color(0.5, 0.5, 0.52), "fk": "tile", "items": ["copier", "shelf", "cabinet"], "fill": 0.6},
+	"server_room": {"label": "Server Room", "sizes": ["s", "m"], "floor": Color(0.25, 0.27, 0.3), "fk": "metal", "items": ["server", "server", "breaker"], "fill": 0.9},
+	# Hospital
+	"patient_room": {"label": "Patient Room", "sizes": ["s"], "floor": Color(0.75, 0.82, 0.8), "fk": "tile", "items": ["bed", "cabinet", "chair"], "fill": 0.6},
+	"ward": {"label": "Ward", "sizes": ["m", "l"], "floor": Color(0.72, 0.8, 0.78), "fk": "tile", "items": ["bed", "bed", "curtain", "chair"], "fill": 0.7},
+	"nurses": {"label": "Nurses' Station", "sizes": ["s", "m"], "floor": Color(0.7, 0.76, 0.8), "fk": "tile", "items": ["counter", "desk", "cabinet"], "fill": 0.7},
+	"operating": {"label": "Operating Room", "sizes": ["s", "m"], "floor": Color(0.6, 0.78, 0.75), "fk": "tile", "items": ["op_table", "cart", "cabinet"], "fill": 0.6},
+	"pharmacy": {"label": "Pharmacy", "sizes": ["s", "m"], "floor": Color(0.78, 0.8, 0.82), "fk": "tile", "items": ["shelf", "counter", "shelf"], "fill": 0.8},
+	"waiting": {"label": "Waiting Room", "sizes": ["m", "l"], "floor": Color(0.55, 0.62, 0.7), "fk": "tile", "items": ["bench", "bench", "plant", "vending"], "fill": 0.7},
+	"lab": {"label": "Lab", "sizes": ["s", "m"], "floor": Color(0.8, 0.82, 0.84), "fk": "tile", "items": ["lab_bench", "cabinet", "lab_bench"], "fill": 0.7},
+	"supply": {"label": "Supply Room", "sizes": ["s"], "floor": Color(0.6, 0.65, 0.66), "fk": "tile", "items": ["shelf", "shelf", "cart"], "fill": 0.8},
+	"morgue": {"label": "Morgue", "sizes": ["s", "m"], "floor": Color(0.55, 0.6, 0.62), "fk": "tile", "items": ["drawers", "drawers", "op_table"], "fill": 0.8},
+	# Mall
+	"clothing": {"label": "Clothing Store", "sizes": ["m", "l"], "floor": Color(0.85, 0.8, 0.72), "fk": "wood", "items": ["rack", "rack", "counter", "mirror"], "fill": 0.7},
+	"electronics": {"label": "Electronics Store", "sizes": ["s", "m"], "floor": Color(0.3, 0.32, 0.36), "fk": "tile", "items": ["tv_wall", "display", "counter"], "fill": 0.7},
+	"shoes": {"label": "Shoe Store", "sizes": ["s"], "floor": Color(0.8, 0.72, 0.6), "fk": "wood", "items": ["shoe_wall", "bench", "counter"], "fill": 0.7},
+	"toys": {"label": "Toy Store", "sizes": ["s", "m"], "floor": Color(0.55, 0.75, 0.9), "fk": "tile", "items": ["toy_shelf", "toy_shelf", "counter"], "fill": 0.7},
+	"food_court": {"label": "Food Court", "sizes": ["l"], "floor": Color(0.86, 0.82, 0.74), "fk": "tile", "items": ["food_stall", "cafe_table", "cafe_table", "food_stall"], "fill": 0.8},
+	"cafe": {"label": "Cafe", "sizes": ["s", "m"], "floor": Color(0.55, 0.4, 0.3), "fk": "wood", "items": ["kitchen", "cafe_table", "counter"], "fill": 0.7},
+	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
+	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker"], "fill": 0.7},
+	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "crates", "breaker"], "fill": 0.7},
+	# Amusement park
+	"arcade": {"label": "Arcade", "sizes": ["m", "l"], "floor": Color(0.2, 0.12, 0.3), "fk": "cloth", "items": ["arcade", "arcade", "arcade", "prize_shelf"], "fill": 0.8},
+	"gift_shop": {"label": "Gift Shop", "sizes": ["s", "m"], "floor": Color(0.9, 0.75, 0.55), "fk": "wood", "items": ["toy_shelf", "rack", "counter"], "fill": 0.7},
+	"snack_bar": {"label": "Snack Bar", "sizes": ["s", "m"], "floor": Color(0.9, 0.55, 0.4), "fk": "tile", "items": ["food_stall", "cafe_table", "vending"], "fill": 0.7},
+	"lockers": {"label": "Staff Lockers", "sizes": ["s"], "floor": Color(0.5, 0.55, 0.6), "fk": "tile", "items": ["locker", "bench", "locker"], "fill": 0.8},
+	"first_aid": {"label": "First Aid", "sizes": ["s"], "floor": Color(0.85, 0.85, 0.88), "fk": "tile", "items": ["bed", "cabinet", "cart"], "fill": 0.7},
+	"costumes": {"label": "Costume Storage", "sizes": ["s", "m"], "floor": Color(0.5, 0.35, 0.5), "fk": "wood", "items": ["rack", "rack", "crates"], "fill": 0.8},
+	"control_room": {"label": "Ride Control", "sizes": ["s"], "floor": Color(0.25, 0.25, 0.3), "fk": "metal", "items": ["monitors", "breaker", "server"], "fill": 0.8},
+	"funhouse": {"label": "Funhouse", "sizes": ["m", "l"], "floor": Color(0.9, 0.3, 0.5), "fk": "paint", "items": ["mirror", "mirror", "clown"], "fill": 0.7},
+}
+
+## Every floor of a site gets its "must" rooms; the deepest floor also gets its "deep" rooms.
+## The rest is picked from "pool" (repeats allowed) to fit each room's size.
+const SITE_ROOMS := [
+	{"name": "Office tower", "light": Color(1.0, 0.95, 0.88), "wall": Color(0.62, 0.6, 0.57), "hall": Color(0.36, 0.36, 0.4),
+		"must": ["restroom_m", "restroom_w", "stairwell", "janitor"], "deep": ["boiler", "server_room"],
+		"pool": ["office", "office", "office", "open_office", "open_office", "conference", "break_room", "copy_room", "storage"]},
+	{"name": "Hospital", "light": Color(0.9, 0.97, 1.0), "wall": Color(0.86, 0.9, 0.88), "hall": Color(0.62, 0.7, 0.7),
+		"must": ["restroom_m", "restroom_w", "stairwell", "supply", "nurses"], "deep": ["boiler", "morgue"],
+		"pool": ["patient_room", "patient_room", "patient_room", "ward", "ward", "operating", "pharmacy", "waiting", "lab"]},
+	{"name": "Mall", "light": Color(1.0, 0.93, 0.8), "wall": Color(0.88, 0.84, 0.78), "hall": Color(0.78, 0.74, 0.68),
+		"must": ["restroom_m", "restroom_w", "stairwell", "janitor", "security"], "deep": ["loading_dock", "boiler"],
+		"pool": ["clothing", "clothing", "electronics", "shoes", "toys", "food_court", "cafe", "stockroom"]},
+	{"name": "Amusement park", "light": Color(1.0, 0.8, 0.9), "wall": Color(0.95, 0.8, 0.55), "hall": Color(0.5, 0.3, 0.55),
+		"must": ["restroom_m", "restroom_w", "stairwell", "lockers", "first_aid"], "deep": ["boiler", "control_room"],
+		"pool": ["arcade", "arcade", "gift_shop", "snack_bar", "costumes", "control_room", "funhouse", "funhouse"]},
+]
+
+
+static func size_class(area: int) -> String:
+	if area <= 1:
+		return "s"
+	return "m" if area == 2 else "l"
+
+
+static func hall_rows(h: int) -> Array[int]:
+	var out: Array[int] = []
+	var y := 1
+	while y < h:
+		out.append(y)
+		y += 3
+	return out
+
+
+## Grows the plan. `site` picks the room set, `deepest` adds the basement rooms.
+static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var e := PackedByteArray()
+	var s := PackedByteArray()
+	var room := PackedInt32Array()
+	e.resize(w * h)
+	s.resize(w * h)
+	room.resize(w * h)
+	room.fill(-2)
+	var rows := hall_rows(h)
+	for y in h:
+		for x in w:
+			if x == 0 or x == w - 1 or rows.has(y):
+				room[y * w + x] = HALL
+	# Hallways are open to each other.
+	for y in h:
+		for x in w:
+			if room[y * w + x] != HALL:
+				continue
+			if x < w - 1 and room[y * w + x + 1] == HALL:
+				e[y * w + x] = 1
+			if y < h - 1 and room[(y + 1) * w + x] == HALL:
+				s[y * w + x] = 1
+	var plan := {"w": w, "h": h, "e": e, "s": s, "room": room, "rooms": [], "doors": [], "site": site}
+	# Bands of 1 or 2 rows between hallways get cut into rooms, west to east.
+	var y := 0
+	while y < h:
+		if rows.has(y):
+			y += 1
+			continue
+		var y0 := y
+		while y < h and not rows.has(y):
+			y += 1
+		var y1 := y - 1
+		var both := rows.has(y0 - 1) and rows.has(y1 + 1)
+		var x := 1
+		while x <= w - 2:
+			var rw := mini(w - 1 - x, [1, 1, 2, 2, 3][rng.randi_range(0, 4)])
+			var ids: Array[int] = []
+			if y1 > y0 and (rng.randf() < DEEP_ROOM or not both):
+				ids.append(_add_room(plan, x, y0, rw, 2))
+			elif y1 > y0:
+				ids.append(_add_room(plan, x, y0, rw, 1))
+				ids.append(_add_room(plan, x, y1, rw, 1))
+			else:
+				ids.append(_add_room(plan, x, y0, rw, 1))
+			for i in ids:
+				_add_doors(plan, i, rng)
+			x += rw
+	_assign_kinds(plan, rng, deepest)
+	_subtiles(plan)
+	return plan
+
+
+static func _add_room(plan: Dictionary, x0: int, y0: int, rw: int, rh: int) -> int:
+	var w: int = plan.w
+	var i: int = plan.rooms.size()
+	plan.rooms.append({"x": x0, "y": y0, "w": rw, "h": rh, "kind": "storage", "doors": []})
+	for yy in range(y0, y0 + rh):
+		for xx in range(x0, x0 + rw):
+			plan.room[yy * w + xx] = i
+			if xx < x0 + rw - 1:
+				plan.e[yy * w + xx] = 1
+			if yy < y0 + rh - 1:
+				plan.s[yy * w + xx] = 1
+	return i
+
+
+static func _is_hall(plan: Dictionary, c: Vector2i) -> bool:
+	return c.x >= 0 and c.x < int(plan.w) and c.y >= 0 and c.y < int(plan.h) and plan.room[c.y * int(plan.w) + c.x] == HALL
+
+
+## One doorway onto a hallway (sometimes two), always in the middle of a cell edge.
+static func _add_doors(plan: Dictionary, i: int, rng: RandomNumberGenerator) -> void:
+	var r: Dictionary = plan.rooms[i]
+	var opts: Array = []
+	for xx in range(r.x, r.x + r.w):
+		if _is_hall(plan, Vector2i(xx, r.y - 1)):
+			opts.append([Vector2i(xx, r.y), Vector2i(0, -1)])
+		if _is_hall(plan, Vector2i(xx, r.y + r.h)):
+			opts.append([Vector2i(xx, r.y + r.h - 1), Vector2i(0, 1)])
+	for yy in range(r.y, r.y + r.h):
+		if _is_hall(plan, Vector2i(r.x - 1, yy)):
+			opts.append([Vector2i(r.x, yy), Vector2i(-1, 0)])
+		if _is_hall(plan, Vector2i(r.x + r.w, yy)):
+			opts.append([Vector2i(r.x + r.w - 1, yy), Vector2i(1, 0)])
+	var first: Array = opts[rng.randi_range(0, opts.size() - 1)]
+	_open_door(plan, i, first[0], first[1])
+	if opts.size() > 1 and rng.randf() < SECOND_DOOR:
+		opts.erase(first)
+		var second: Array = opts[rng.randi_range(0, opts.size() - 1)]
+		_open_door(plan, i, second[0], second[1])
+
+
+static func _open_door(plan: Dictionary, i: int, c: Vector2i, d: Vector2i) -> void:
+	var w: int = plan.w
+	if d.x == 1:
+		plan.e[c.y * w + c.x] = 1
+	elif d.x == -1:
+		plan.e[c.y * w + c.x - 1] = 1
+	elif d.y == 1:
+		plan.s[c.y * w + c.x] = 1
+	else:
+		plan.s[(c.y - 1) * w + c.x] = 1
+	plan.rooms[i].doors.append([c, d])
+	plan.doors.append([c, d])
+
+
+static func _assign_kinds(plan: Dictionary, rng: RandomNumberGenerator, deepest: bool) -> void:
+	var sr: Dictionary = SITE_ROOMS[clampi(int(plan.site), 0, SITE_ROOMS.size() - 1)]
+	var order: Array[int] = []
+	for i in plan.rooms.size():
+		order.append(i)
+	# Shuffle with our own rng so every peer gets the same order.
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := order[i]
+		order[i] = order[j]
+		order[j] = t
+	var free := order.duplicate()
+	var wanted: Array = sr.must.duplicate()
+	if deepest:
+		wanted.append_array(sr.deep)
+	for kind in wanted:
+		var pick := -1
+		for i in free:
+			var r: Dictionary = plan.rooms[i]
+			if KINDS[kind].sizes.has(size_class(r.w * r.h)):
+				pick = i
+				break
+		if pick < 0 and not free.is_empty():
+			pick = free[0]   # nothing the right size: use any room
+		if pick >= 0:
+			plan.rooms[pick].kind = kind
+			free.erase(pick)
+	for i in free:
+		var r: Dictionary = plan.rooms[i]
+		var fits: Array = []
+		for kind in sr.pool:
+			if KINDS[kind].sizes.has(size_class(r.w * r.h)):
+				fits.append(kind)
+		plan.rooms[i].kind = fits[rng.randi_range(0, fits.size() - 1)] if not fits.is_empty() else "storage"
+
+
+## Fills plan.sub (region per subtile) and plan.logic (cell index per subtile).
+## A hallway cell keeps a 3 m wide cross in its middle; its outer strips go to the room beside it.
+static func _subtiles(plan: Dictionary) -> void:
+	var w: int = plan.w
+	var h: int = plan.h
+	var sw := w * SUB
+	var sub := PackedInt32Array()
+	var logic := PackedInt32Array()
+	sub.resize(sw * h * SUB)
+	logic.resize(sw * h * SUB)
+	for cy in h:
+		for cx in w:
+			var me: int = plan.room[cy * w + cx]
+			for ly in SUB:
+				for lx in SUB:
+					var region := me
+					var owner := Vector2i(cx, cy)
+					if me == HALL:
+						# Which side of the cell is this subtile on? (0 = middle)
+						var hx := -1 if lx == 0 else (1 if lx == SUB - 1 else 0)
+						var hy := -1 if ly == 0 else (1 if ly == SUB - 1 else 0)
+						var a := _side(plan, cx, cy, Vector2i(hx, 0)) if hx != 0 else [HALL, owner]
+						var b := _side(plan, cx, cy, Vector2i(0, hy)) if hy != 0 else [HALL, owner]
+						if hx != 0 and hy != 0:   # a corner
+							if a[0] == HALL and b[0] == HALL:
+								region = HALL
+							elif b[0] >= 0:
+								region = b[0]
+								owner = b[1]
+							elif a[0] >= 0:
+								region = a[0]
+								owner = a[1]
+							else:
+								region = SOLID
+						elif hx != 0:
+							region = a[0]
+							owner = a[1] if a[0] >= 0 else owner
+						elif hy != 0:
+							region = b[0]
+							owner = b[1] if b[0] >= 0 else owner
+					var k := (cy * SUB + ly) * sw + cx * SUB + lx
+					sub[k] = region
+					logic[k] = owner.y * w + owner.x
+	plan["sub"] = sub
+	plan["logic"] = logic
+
+
+## What lies beyond side `d` of hallway cell (cx, cy): [region, cell]. Off the grid is SOLID,
+## except west of the elevator cell, which stays open for the elevator door.
+static func _side(plan: Dictionary, cx: int, cy: int, d: Vector2i) -> Array:
+	var n := Vector2i(cx, cy) + d
+	if n.x < 0 or n.x >= int(plan.w) or n.y < 0 or n.y >= int(plan.h):
+		if cx == 0 and cy == 0 and d == Vector2i(-1, 0):
+			return [HALL, Vector2i(cx, cy)]
+		return [SOLID, Vector2i(cx, cy)]
+	var r: int = plan.room[n.y * int(plan.w) + n.x]
+	return [r, n]
+
+
+## The cell that stands for `pos` in pathfinding (a room's strip inside a hallway cell
+## counts as part of that room).
+static func logical_cell(plan: Dictionary, pos: Vector3) -> Vector2i:
+	var w: int = plan.w
+	var sw := w * SUB
+	var sx := clampi(int(floor(pos.x / ST)), 0, sw - 1)
+	var sy := clampi(int(floor(pos.z / ST)), 0, int(plan.h) * SUB - 1)
+	var k: int = plan.logic[sy * sw + sx]
+	return Vector2i(k % w, k / w)
+
+
+static func region_at(plan: Dictionary, sx: int, sy: int) -> int:
+	var sw: int = int(plan.w) * SUB
+	if sx < 0 or sy < 0 or sx >= sw or sy >= int(plan.h) * SUB:
+		return -9   # off the grid
+	return plan.sub[sy * sw + sx]
+
+
+## The doorway's wall: which subtile line it sits on and the two subtiles it spans.
+## Returns {vertical: bool, line: int (subtile index of the line), a: int (first subtile along)}.
+static func door_line(plan: Dictionary, c: Vector2i, d: Vector2i) -> Dictionary:
+	var n := c + d
+	var into_hall := _is_hall(plan, n)
+	if d.x != 0:
+		var line: int
+		if into_hall:
+			line = n.x * SUB + 1 if d.x == 1 else n.x * SUB + SUB - 1
+		else:
+			line = (c.x + 1) * SUB if d.x == 1 else c.x * SUB
+		return {"vertical": true, "line": line, "a": c.y * SUB + 1}
+	var hline: int
+	if into_hall:
+		hline = n.y * SUB + 1 if d.y == 1 else n.y * SUB + SUB - 1
+	else:
+		hline = (c.y + 1) * SUB if d.y == 1 else c.y * SUB
+	return {"vertical": false, "line": hline, "a": c.x * SUB + 1}
+
+
+static func room_label(plan: Dictionary, i: int) -> String:
+	return KINDS[plan.rooms[i].kind].label
+
+
+## How many rooms of a kind a plan has.
+static func count_kind(plan: Dictionary, kind: String) -> int:
+	var n := 0
+	for r in plan.rooms:
+		if r.kind == kind:
+			n += 1
+	return n
+
+
+# --- Building it -------------------------------------------------------------
+
+## Draws walls, doorways, room floors, furniture and signs under `root`.
+static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall_t: float, seed_v: int) -> Dictionary:
+	var sr: Dictionary = SITE_ROOMS[clampi(int(plan.site), 0, SITE_ROOMS.size() - 1)]
+	var wc: Color = sr.wall
+	var w: int = plan.w
+	var h: int = plan.h
+	var sw := w * SUB
+	var sh := h * SUB
+	var cy := y0 + wall_h / 2
+	# Which subtile edges are doorways.
+	var door_edges := {}
+	for dd in plan.doors:
+		var dl := door_line(plan, dd[0], dd[1])
+		for k in 2:
+			door_edges["%s:%d:%d" % ["v" if dl.vertical else "h", dl.line, dl.a + k]] = true
+	# Collect wall edges: between two different non-solid regions, or a non-solid region and the outside.
+	var vert := {}   # line -> PackedByteArray of edges along z
+	var horz := {}
+	for sy in sh:
+		for sx in range(0, sw + 1):
+			var a := region_at(plan, sx - 1, sy)
+			var b := region_at(plan, sx, sy)
+			if sx == 0 and sy < SUB:
+				continue   # the elevator cab supplies this wall
+			if _wall_between(a, b) and not door_edges.has("v:%d:%d" % [sx, sy]):
+				if not vert.has(sx):
+					vert[sx] = PackedByteArray()
+					vert[sx].resize(sh)
+				vert[sx][sy] = 1
+	for sy in range(0, sh + 1):
+		for sx in sw:
+			var a := region_at(plan, sx, sy - 1)
+			var b := region_at(plan, sx, sy)
+			if _wall_between(a, b) and not door_edges.has("h:%d:%d" % [sy, sx]):
+				if not horz.has(sy):
+					horz[sy] = PackedByteArray()
+					horz[sy].resize(sw)
+				horz[sy][sx] = 1
+	var walls := 0
+	# Merge runs of wall edges along each line into single boxes (far fewer nodes).
+	for line in vert:
+		var run: PackedByteArray = vert[line]
+		var k := 0
+		while k < sh:
+			if run[k] == 0:
+				k += 1
+				continue
+			var start := k
+			while k < sh and run[k] == 1:
+				k += 1
+			var z0 := start * ST
+			var z1 := k * ST
+			Level.box(root, Vector3(line * ST, cy, (z0 + z1) / 2), Vector3(wall_t, wall_h, z1 - z0 + wall_t), wc)
+			walls += 1
+	for line in horz:
+		var run: PackedByteArray = horz[line]
+		var k := 0
+		while k < sw:
+			if run[k] == 0:
+				k += 1
+				continue
+			var start := k
+			while k < sw and run[k] == 1:
+				k += 1
+			var x0 := start * ST
+			var x1 := k * ST
+			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc)
+			walls += 1
+	# Solid filler (the thick outer wall behind hallways), merged along rows.
+	for sy in sh:
+		var k := 0
+		while k < sw:
+			if region_at(plan, k, sy) != SOLID:
+				k += 1
+				continue
+			var start := k
+			while k < sw and region_at(plan, k, sy) == SOLID:
+				k += 1
+			Level.box(root, Vector3((start + k) * ST / 2, cy, (sy + 0.5) * ST), Vector3((k - start) * ST, wall_h, ST), wc.darkened(0.1))
+			walls += 1
+	# Doorways: a jamb either side of the gap and a header above it.
+	var span := 2 * ST
+	var jamb := (span - DOOR_W) / 2
+	var signs: Array = []
+	for dd in plan.doors:
+		var dl := door_line(plan, dd[0], dd[1])
+		var mid: float = (dl.a + 1) * ST
+		var ln: float = dl.line * ST
+		for sgn in [-1.0, 1.0]:
+			var along: float = mid + float(sgn) * (DOOR_W / 2 + jamb / 2)
+			var pos := Vector3(ln, cy, along) if dl.vertical else Vector3(along, cy, ln)
+			var size := Vector3(wall_t, wall_h, jamb + wall_t) if dl.vertical else Vector3(jamb + wall_t, wall_h, wall_t)
+			Level.box(root, pos, size, wc)
+		var hh := wall_h - DOOR_H
+		var hp := Vector3(ln, y0 + DOOR_H + hh / 2, mid) if dl.vertical else Vector3(mid, y0 + DOOR_H + hh / 2, ln)
+		Level.box(root, hp, Vector3(wall_t, hh, DOOR_W) if dl.vertical else Vector3(DOOR_W, hh, wall_t), wc.darkened(0.08))
+		# A sign over the doorway, on the hallway side.
+		var c: Vector2i = dd[0]
+		var d: Vector2i = dd[1]
+		var ri: int = plan.room[c.y * w + c.x]
+		var out := Vector3(d.x, 0, d.y) * 0.35
+		var sp := (Vector3(ln, y0 + DOOR_H + 0.35, mid) if dl.vertical else Vector3(mid, y0 + DOOR_H + 0.35, ln)) + out
+		signs.append(Level.label(root, room_label(plan, ri), sp, 30, Color(1.0, 0.95, 0.8)))
+	# Room floors (thin coloured overlays) and hallway floor, merged along rows.
+	for sy in sh:
+		var k := 0
+		while k < sw:
+			var r := region_at(plan, k, sy)
+			if r == SOLID:
+				k += 1
+				continue
+			var start := k
+			while k < sw and region_at(plan, k, sy) == r:
+				k += 1
+			var col: Color
+			var fk: String
+			if r == HALL:
+				col = sr.hall
+				fk = "tile"
+			else:
+				var kd: Dictionary = KINDS[plan.rooms[r].kind]
+				col = kd.floor
+				fk = kd.fk
+			Level.box(root, Vector3((start + k) * ST / 2, y0 + 0.015, (sy + 0.5) * ST), Vector3((k - start) * ST, 0.03, ST), col, false, Vector3.ZERO, 0.0, fk)
+	var props := _furnish(root, plan, y0, door_edges, seed_v)
+	return {"walls": walls, "props": props, "signs": signs}
+
+
+static func _wall_between(a: int, b: int) -> bool:
+	if a == b:
+		return false
+	if a == SOLID or b == SOLID:
+		return false   # the filler box is the wall
+	if a == -9 or b == -9:
+		return true    # outer wall (unless the other side is solid, handled above)
+	return true
+
+
+## Furniture goes along the walls of each room, never in front of a doorway and never more
+## than 1.9 m out from the wall, so the line between cell centres (which specimens walk along)
+## and every spawn spot stays clear.
+static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dictionary, seed_v: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v * 31 + 7
+	var w: int = plan.w
+	var sw := w * SUB
+	var sh: int = int(plan.h) * SUB
+	var placed := 0
+	# For each room, its wall edges with the direction pointing into the room.
+	var spots := {}
+	for sy in sh:
+		for sx in sw:
+			var r := region_at(plan, sx, sy)
+			if r < 0:
+				continue
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var o := region_at(plan, sx + d.x, sy + d.y)
+				if o == r:
+					continue
+				# Keep the spot clear if this edge or the edges beside it are a doorway.
+				if _near_door(door_edges, sx, sy, d):
+					continue
+				if not spots.has(r):
+					spots[r] = []
+				spots[r].append([sx, sy, d])
+	for r in spots:
+		var kd: Dictionary = KINDS[plan.rooms[r].kind]
+		var items: Array = kd.items
+		var n := 0
+		var used := {}
+		var list: Array = spots[r]
+		for spot in list:
+			if rng.randf() > float(kd.fill):
+				continue
+			var sx: int = spot[0]
+			var sy: int = spot[1]
+			var d: Vector2i = spot[2]
+			# Only place on every other subtile along a wall, so items don't overlap.
+			if (sx + sy) % 2 == 1 or used.has(Vector2i(sx, sy)):
+				continue
+			used[Vector2i(sx, sy)] = true
+			var item: String = items[n % items.size()]
+			n += 1
+			# Wall point (middle of the edge) and the frame: `inw` points into the room.
+			var centre := Vector3((sx + 0.5) * ST, y0, (sy + 0.5) * ST)
+			var wallp := centre + Vector3(d.x, 0, d.y) * (ST / 2)
+			var inw := -Vector3(d.x, 0, d.y)
+			var along := Vector3(-inw.z, 0, inw.x)
+			placed += Props.place(root, item, wallp + inw * 0.2, along, inw, rng)
+	return placed
+
+
+static func _near_door(door_edges: Dictionary, sx: int, sy: int, d: Vector2i) -> bool:
+	# The edge between (sx,sy) and its neighbour in direction d, and the edges beside it.
+	if d.x != 0:
+		var line := sx + (1 if d.x == 1 else 0)
+		for k in range(sy - 1, sy + 2):
+			if door_edges.has("v:%d:%d" % [line, k]):
+				return true
+	else:
+		var hl := sy + (1 if d.y == 1 else 0)
+		for k in range(sx - 1, sx + 2):
+			if door_edges.has("h:%d:%d" % [hl, k]):
+				return true
+	return false

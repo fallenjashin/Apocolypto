@@ -95,52 +95,19 @@ static func mix_text(f: int) -> String:
 	return " / ".join(parts)
 
 
-# --- Maze --------------------------------------------------------------------
-# A maze is {"w", "h", "e", "s"}. e[y*w+x] = 1 when (x,y) is open to its east neighbour,
-# s[y*w+x] = 1 when it is open to its south neighbour.
+# --- Floor plan ----------------------------------------------------------------
+# A plan is {"w", "h", "e", "s", ...}. e[y*w+x] = 1 when (x,y) is open to its east neighbour,
+# s[y*w+x] = 1 when it is open to its south neighbour. FloorPlan adds rooms, hallways and doorways.
 
-static func generate(seed_v: int, w: int, h: int, braid := 0.12) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_v
-	var e := PackedByteArray()
-	var s := PackedByteArray()
-	var seen := PackedByteArray()
-	e.resize(w * h)
-	s.resize(w * h)
-	seen.resize(w * h)
-	var stack: Array[Vector2i] = [Vector2i(0, 0)]
-	seen[0] = 1
-	while not stack.is_empty():
-		var c: Vector2i = stack[-1]
-		var options: Array[Vector2i] = []
-		for d in DIRS:
-			var n := c + d
-			if n.x >= 0 and n.x < w and n.y >= 0 and n.y < h and seen[n.y * w + n.x] == 0:
-				options.append(d)
-		if options.is_empty():
-			stack.pop_back()
-			continue
-		var d: Vector2i = options[rng.randi_range(0, options.size() - 1)]
-		if d.x == 1:
-			e[c.y * w + c.x] = 1
-		elif d.x == -1:
-			e[c.y * w + c.x - 1] = 1
-		elif d.y == 1:
-			s[c.y * w + c.x] = 1
-		else:
-			s[(c.y - 1) * w + c.x] = 1
-		var nxt := c + d
-		seen[nxt.y * w + nxt.x] = 1
-		stack.append(nxt)
-	# A perfect maze has exactly one route between any two cells, which makes chases
-	# miserable. Knock out some walls to make loops you can run around.
-	for y in h:
-		for x in w:
-			if x < w - 1 and e[y * w + x] == 0 and rng.randf() < braid:
-				e[y * w + x] = 1
-			if y < h - 1 and s[y * w + x] == 0 and rng.randf() < braid:
-				s[y * w + x] = 1
-	return {"w": w, "h": h, "e": e, "s": s}
+static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -> Dictionary:
+	return FloorPlan.generate(seed_v, w, h, site, deepest)
+
+
+## The plan for floor `f` (its site's rooms; the deepest floor of a site gets the basement rooms).
+static func plan_for(f: int, seed_v: int) -> Dictionary:
+	var d: Dictionary = LIST[f]
+	var deepest := local_index(f) == site_floors(int(d.site)).size() - 1
+	return generate(seed_v, d.cells.x, d.cells.y, int(d.site), deepest)
 
 
 static func open_between(m: Dictionary, a: Vector2i, d: Vector2i) -> bool:
@@ -163,6 +130,8 @@ static func cell_center(c: Vector2i, y := EXP_Y) -> Vector3:
 
 
 static func cell_of(m: Dictionary, pos: Vector3) -> Vector2i:
+	if m.has("logic"):
+		return FloorPlan.logical_cell(m, pos)
 	return Vector2i(clampi(int(floor(pos.x / CELL)), 0, int(m.w) - 1), clampi(int(floor(pos.z / CELL)), 0, int(m.h) - 1))
 
 
@@ -224,7 +193,10 @@ static func light_energy(progress: float) -> float:
 
 static func light_color(f: int, progress: float) -> Color:
 	var n := site_floors(site_of(f)).size()
-	var col := Color(1.0, 0.85, 0.7).lerp(Color(1.0, 0.3, 0.25), float(local_index(f)) / float(maxi(1, n - 1)))
+	# Each building has its own light (cold hospital fluorescents, warm mall lights...), and it
+	# turns redder on deeper floors.
+	var base: Color = FloorPlan.SITE_ROOMS[clampi(site_of(f), 0, FloorPlan.SITE_ROOMS.size() - 1)].light
+	var col := base.lerp(Color(1.0, 0.3, 0.25), 0.6 * float(local_index(f)) / float(maxi(1, n - 1)))
 	return col.lerp(Color(0.9, 0.1, 0.1), 0.5 * smoothstep(0.5, 1.0, progress))
 
 
@@ -328,36 +300,27 @@ static func in_zone(cab: Dictionary, pos: Vector3) -> bool:
 	return absf(pos.x - c.x) <= hz.x and absf(pos.y - c.y) <= hz.y and absf(pos.z - c.z) <= hz.z
 
 
-## Builds floor `f` from `seed_v`. Returns {root, maze, cab, lights, cells}.
+## Builds floor `f` from `seed_v`. Returns {root, maze, cab, lights, cells, floor, parts}.
+## ("maze" is the floor plan; the old name is kept because the game code uses it.)
 static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var d: Dictionary = LIST[f]
 	var w: int = d.cells.x
 	var h: int = d.cells.y
-	var maze := generate(seed_v, w, h)
+	var plan := plan_for(f, seed_v)
 	var root := Node3D.new()
 	root.name = "ExpeditionFloor"
 	parent.add_child(root)
-	var wc := Color(0.5, 0.47, 0.44).darkened(0.06 * local_index(f))
+	var sr: Dictionary = FloorPlan.SITE_ROOMS[clampi(int(d.site), 0, FloorPlan.SITE_ROOMS.size() - 1)]
+	var wc: Color = (sr.wall as Color).darkened(0.05 * local_index(f))
 	var fc := Color(0.27, 0.27, 0.3)
 	var W := w * CELL
 	var H := h * CELL
-	var wall_cy := EXP_Y + WALL_H / 2
+	# Floor slab (with room for the elevator cab to the west) and ceiling.
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc, true, Vector3.ZERO, 0.0, "tile")
-	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc.darkened(0.2))
-	# Outer walls. The west wall's first cell is the elevator's own front wall.
-	Level.box(root, Vector3(W / 2, wall_cy, -WALL_T / 2), Vector3(W + WALL_T, WALL_H, WALL_T), wc)
-	Level.box(root, Vector3(W / 2, wall_cy, H + WALL_T / 2), Vector3(W + WALL_T, WALL_H, WALL_T), wc)
-	Level.box(root, Vector3(W + WALL_T / 2, wall_cy, H / 2), Vector3(WALL_T, WALL_H, H + WALL_T), wc)
-	Level.box(root, Vector3(-WALL_T / 2, wall_cy, (H + CELL) / 2), Vector3(WALL_T, WALL_H, H - CELL), wc)
-	# Inner walls wherever the maze is closed.
-	for y in h:
-		for x in w:
-			if x < w - 1 and maze.e[y * w + x] == 0:
-				Level.box(root, Vector3((x + 1) * CELL, wall_cy, (y + 0.5) * CELL), Vector3(WALL_T, WALL_H, CELL + WALL_T), wc)
-			if y < h - 1 and maze.s[y * w + x] == 0:
-				Level.box(root, Vector3((x + 0.5) * CELL, wall_cy, (y + 1) * CELL), Vector3(CELL + WALL_T, WALL_H, WALL_T), wc)
+	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73))
+	var parts := FloorPlan.build(root, plan, EXP_Y, WALL_H, WALL_T, seed_v)
 	var cab := build_cab(root, CAB_FRONT, wc)
-	# Dim, flickery-looking lights get redder the deeper you go.
+	# Ceiling lights get redder the deeper you go and flicker near midnight.
 	var lights: Array[OmniLight3D] = []
 	var col := light_color(f, 0.0)
 	var cells: Array[Vector3] = []
@@ -366,7 +329,6 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 			var c := Vector2i(x, y)
 			if c.distance_to(Vector2(0, 0)) >= 3.0:
 				cells.append(cell_center(c, EXP_Y + 1.0))
-			Level.label(root, cell_name(c), cell_center(c, EXP_Y + 2.9), 36, Color(0.8, 0.8, 0.85, 0.7))
 			if x % 2 == 0 and y % 2 == 0:
 				var o := OmniLight3D.new()
 				o.position = cell_center(c, EXP_Y + WALL_H - 0.5)
@@ -375,5 +337,5 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 				o.omni_range = 13
 				root.add_child(o)
 				lights.append(o)
-	Level.label(root, "FLOOR %d" % int(d.number), Vector3(CELL * 0.5, EXP_Y + 2.6, 0.3), 72, col)
-	return {"root": root, "maze": maze, "cab": cab, "lights": lights, "cells": cells, "floor": f}
+	Level.label(root, "%s - FLOOR %d" % [String(sr.name).to_upper(), int(d.number)], Vector3(CELL * 0.5, EXP_Y + 2.9, 1.8), 56, col)
+	return {"root": root, "maze": plan, "cab": cab, "lights": lights, "cells": cells, "floor": f, "parts": parts}

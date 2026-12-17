@@ -80,7 +80,7 @@ Numbers are at the top of `scripts/specimen.gd`. They're a first guess. Tune the
 The roof has an elevator (the grey box). Step inside and press **E**: pick a floor, or close/open the doors.
 Everyone standing in the cab rides together, **and so does any loot in there with them**. That is how you bring catches up to the roof pen.
 
-- Only one floor exists at a time, and it is nowhere near what the building looks like from outside. It is a **maze of 6 m cells** grown from a seed, so every peer builds the same one without sending the layout.
+- Only one floor exists at a time. Since build 18 it is a **real floor plan** (hallways and rooms, see below) on a grid of 6 m cells, drawn from a seed, so every peer builds the same one without sending the layout.
 - Floors are data. Floors 10, 9 and 8 are your design (75/20/5, 30/50/20, 30/30/40 skitter/brute/glimmer). Floors 7 and 6 are my extrapolation.
 - Leaving a floor closes it: whatever you left behind is gone. A new descent grows a fresh maze with a fresh set of specimens.
 - The elevator only runs while the day's clock is running, and a floor can only be opened while nobody is on a different one.
@@ -121,7 +121,9 @@ The sounds are generated in code (no audio files yet). Timing is at the top of `
 | `scripts/player.gd` | First-person movement, prod, grab, aim assist |
 | `scripts/specimen.gd` | Species table, struggle physics, flee/wander AI (server only) |
 | `scripts/level.gd` | Builds the roof camp, the building's outer shell, the burning city and the crater in code |
-| `scripts/floors.gd` | Floor data (species mixes), seeded mazes, maze pathfinding, the elevator cab |
+| `scripts/floors.gd` | Floor data (species mixes), pathfinding on the cell grid, the elevator cab, building a floor |
+| `scripts/floorplan.gd` | Floor plans: hallways, rooms, doorways, room types per building, walls and signs |
+| `scripts/props.gd` | Room furniture made of boxes (desks, beds, stalls, shelves, arcade cabinets...) |
 | `scripts/hud.gd` | Menu and HUD |
 | `scripts/intro.gd` | The asteroid-impact opening |
 
@@ -162,6 +164,22 @@ Clients send requests and the host validates them (for example, it checks that y
 - Health 100. Brute slams do 20, a Glimmer explosion up to 35, a Stalker hit 25 (4 hits kills). You heal 8/s on the roof and 4/s shut inside an elevator.
 - Stalkers are hunters (no value, can't be captured, only stunned). None in the morning; more as the night goes on and the deeper the floor. They path through the maze to you, and ignore anyone behind closed elevator doors, but pounding on the doors for 6 s tears them open and jams them for 5 s.
 - Midnight: anyone still on a floor is lost. If at least one person is back on the roof and the quota is met, the day counts, and the military docks 20% of the bank per crew member lost. Nobody back, or the whole crew dead, ends the run. Dead players return the next day.
+
+## Real floor plans (build 18)
+The mazes are gone. Every floor is now laid out like a real building.
+- **Layout:** a 3 m hallway runs down the west side (where the elevator is), down the east side, and across every third row. The space between hallways is cut into rooms of 1 to 3 cells (6 to 18 m), some one row deep and some two. Every room opens onto a hallway through a 2 m doorway, and about a quarter have a second doorway, so there are loops to run around during a chase.
+- **Rooms per building** (`FloorPlan.SITE_ROOMS` and `FloorPlan.KINDS`):
+  - Every floor has a men's and a women's restroom and a stairwell, plus a janitor's closet or supply room.
+  - Our office tower: offices, open offices, conference rooms, break rooms, copy rooms, storage. Deepest floor: boiler room and server room.
+  - Mercy Hospital: patient rooms, wards, nurses' station, operating rooms, pharmacy, waiting room, lab. Deepest: boiler room and morgue.
+  - Grand Mall: clothing, electronics, shoe and toy stores, food court, cafe, stockroom, security office. Deepest: loading dock and boiler room.
+  - Skyline Park: arcade, gift shop, snack bar, staff lockers, first aid, costume storage, ride control, funhouse. Deepest: boiler room and ride control.
+- **Furniture** (`Props.ITEMS`) stands along the walls and never in front of a doorway or in the middle of a cell, so specimens can still walk between cells and spawn spots stay clear. Only the big part of each item is solid, which keeps the physics cheap.
+- **Signs** over every doorway name the room ("Morgue", "Food Court"), so the crew can call out where they are.
+- **Lights** match the building: cold white in the hospital, warm in the mall, pink in the park, and still redder on deeper floors and near midnight.
+- Walls along the same line are merged into one box, so a floor has far fewer nodes than the maze had.
+- The stairwell is placed and signed but doesn't take you anywhere yet (next build).
+- `--shot-floors` renders a few small screenshots of each building's first floor.
 
 ## Not in yet (next steps, in order)
 

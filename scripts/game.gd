@@ -95,7 +95,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors"]:
 		if a in args:
 			test_mode = a
 	match test_mode:
@@ -105,6 +105,7 @@ func _ready() -> void:
 		"--shot": _shot()
 		"--shot-hud": _shot_hud()
 		"--shot-dinner": _shot_dinner()
+		"--shot-floors": _shot_floors()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -1513,19 +1514,53 @@ func _selftest() -> void:
 			and Level.SITES[si].pay > Level.SITES[si - 1].pay and Level.SITES[si].danger > Level.SITES[si - 1].danger \
 			and Floors.average_value(Floors.site_floors(si)[0]) * Level.SITES[si].pay > Floors.average_value(Floors.site_floors(si - 1)[0]) * Level.SITES[si - 1].pay
 	_check(sites_ok, "hospital, mall and park each have 3+ floors and get harder, riskier and better paying in that order")
-	print("Mazes:")
+	print("Floor plans:")
 	var m1 := Floors.generate(123, 8, 8)
 	var m2 := Floors.generate(123, 8, 8)
 	var m3 := Floors.generate(124, 8, 8)
-	_check(m1.e == m2.e and m1.s == m2.s, "the same seed always grows the same maze (so every peer builds the same floor)")
-	_check(m1.e != m3.e or m1.s != m3.s, "a different seed grows a different maze")
+	_check(m1.e == m2.e and m1.s == m2.s and m1.sub == m2.sub, "the same seed always draws the same floor plan (so every peer builds the same floor)")
+	_check(m1.e != m3.e or m1.s != m3.s or m1.room != m3.room, "a different seed draws a different floor plan")
 	var connected := true
+	var doored := true
+	var basics := true
+	var deep_ok := true
+	var logic_ok := true
 	for f in Floors.LIST.size():
+		var deepest := Floors.local_index(f) == Floors.site_floors(Floors.site_of(f)).size() - 1
 		for sd in 20:
-			var mz := Floors.generate(sd * 7 + f, Floors.LIST[f].cells.x, Floors.LIST[f].cells.y)
+			var mz := Floors.plan_for(f, sd * 7 + f)
 			if Floors.reachable_cells(mz) != int(mz.w) * int(mz.h):
 				connected = false
-	_check(connected, "every cell of every floor can be reached from the elevator (100 mazes checked)")
+			for r in mz.rooms:
+				if r.doors.is_empty():
+					doored = false
+			if FloorPlan.count_kind(mz, "restroom_m") < 1 or FloorPlan.count_kind(mz, "restroom_w") < 1 or FloorPlan.count_kind(mz, "stairwell") < 1:
+				basics = false
+			if deepest and FloorPlan.count_kind(mz, String(FloorPlan.SITE_ROOMS[Floors.site_of(f)].deep[0])) < 1:
+				deep_ok = false
+			# Every spot on the floor maps to a cell it can actually walk to.
+			for y in mz.h:
+				for x in mz.w:
+					var c := Vector2i(x, y)
+					var at := Floors.cell_of(mz, Floors.cell_center(c))
+					if at != c:
+						logic_ok = false
+	_check(connected, "every cell of every floor can be reached from the elevator (%d plans checked)" % (Floors.LIST.size() * 20))
+	_check(doored, "every room has at least one doorway")
+	_check(basics, "every floor has a men's and a women's restroom and a stairwell")
+	_check(deep_ok, "the deepest floor of each building has its basement rooms (boiler room, morgue, loading dock...)")
+	_check(logic_ok, "standing in the middle of a cell counts as being in that cell")
+	# A room's strip inside a hallway cell counts as the room, not the hallway.
+	var strip_ok := true
+	for dd in m1.doors:
+		var c: Vector2i = dd[0]
+		var d: Vector2i = dd[1]
+		var n := c + d
+		if m1.room[n.y * 8 + n.x] == FloorPlan.HALL:
+			var in_strip := Floors.cell_center(n) - Vector3(d.x, 0, d.y) * (Floors.CELL / 2 - 0.4)
+			if Floors.cell_of(m1, in_strip) != c:
+				strip_ok = false
+	_check(strip_ok, "the part of a room that reaches into a hallway cell still counts as that room")
 	var route := Floors.path(m1, Vector2i(0, 0), Vector2i(7, 7))
 	var steps_ok := route.size() > 1 and route[0] == Vector2i(0, 0) and route[-1] == Vector2i(7, 7)
 	for i in range(1, route.size()):
@@ -1562,7 +1597,50 @@ func _selftest() -> void:
 	for sp in specimens():
 		ray.exclude.append(sp.get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the maze")
+	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor")
+	# The built floor: doorways are open, walls are solid, and no furniture sits on a spawn spot.
+	var fp: Dictionary = floor_info.maze
+	var space := get_world_3d().direct_space_state
+	var skip: Array[RID] = []
+	for sp in specimens():
+		skip.append(sp.get_rid())
+	for pl in players_root.get_children():
+		skip.append((pl as CollisionObject3D).get_rid())
+	var doors_clear := true
+	for dd in fp.doors:
+		var a := Floors.cell_center(dd[0], Floors.EXP_Y + 1.0)
+		var b := Floors.cell_center(dd[0] + dd[1], Floors.EXP_Y + 1.0)
+		for lift in [0.0, 0.8]:
+			var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, lift, 0), b + Vector3(0, lift, 0))
+			q.exclude = skip
+			if not space.intersect_ray(q).is_empty():
+				doors_clear = false
+	_check(doors_clear, "you can walk straight through every doorway on the floor (%d doorways)" % fp.doors.size())
+	var walled := 0
+	var leaks := 0
+	for y in fp.h:
+		for x in fp.w:
+			var c := Vector2i(x, y)
+			for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var n: Vector2i = c + d
+				if n.x >= fp.w or n.y >= fp.h or Floors.open_between(fp, c, d):
+					continue
+				walled += 1
+				var q := PhysicsRayQueryParameters3D.create(Floors.cell_center(c, Floors.EXP_Y + 1.0), Floors.cell_center(n, Floors.EXP_Y + 1.0))
+				q.exclude = skip
+				if space.intersect_ray(q).is_empty():
+					leaks += 1
+	_check(walled > 0 and leaks == 0, "where the plan has a wall there is a real wall (%d checked, %d gaps)" % [walled, leaks])
+	var spots_clear := true
+	for spot in floor_info.cells:
+		var q := PhysicsRayQueryParameters3D.create(spot + Vector3(0, 1.5, 0), spot + Vector3(0, -2, 0))
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or absf(hit.position.y - Floors.EXP_Y) > 0.1:
+			spots_clear = false
+	_check(spots_clear, "no furniture stands on a spot where specimens appear")
+	_check(int(floor_info.parts.props) > 20 and floor_info.parts.signs.size() == fp.doors.size(),
+		"rooms are furnished (%d pieces) and every doorway has a sign" % int(floor_info.parts.props))
 	_check(travel_problem(p, 1) != "" and travel_problem(p, -1) == "", "from a floor the elevator only goes up")
 	var buddy2 := player_spawner.spawn([2]) as Player
 	buddy2.global_position = stand
@@ -2442,6 +2520,45 @@ func _selftest() -> void:
 
 
 ## Screenshots of the HUD in each phase of a run (for checking the layout).
+## Renders a few views of the first floor of each building: the hallway by the elevator and
+## some rooms. Small and quick on purpose: SHOT_DIR=... godot --path . -- --shot-floors
+func _shot_floors() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	for site in Level.SITES.size():
+		var f: int = Floors.site_floors(site)[0]
+		_build_floor(f, 4242 + f)
+		var plan: Dictionary = floor_info.maze
+		var views: Array = [[Floors.cell_center(Vector2i(0, 0)), Vector3(0, 0, 1)]]
+		var shown := {}
+		for r in plan.rooms:
+			if views.size() >= 4 or shown.has(r.kind):
+				continue
+			shown[r.kind] = true
+			# Stand in the doorway looking into the room.
+			var dd: Array = r.doors[0]
+			var c: Vector2i = dd[0]
+			var d: Vector2i = dd[1]
+			var from := Floors.cell_center(c) + Vector3(d.x, 0, d.y) * 2.6
+			views.append([from, -Vector3(d.x, 0, d.y)])
+		var i := 0
+		for v in views:
+			p.global_position = v[0] + Vector3(0, 0.05, 0)
+			p.velocity = Vector3.ZERO
+			var look: Vector3 = v[1]
+			p.rotation.y = atan2(-look.x, -look.z)
+			p.head.rotation.x = -0.12
+			await _wait(0.4)
+			get_viewport().get_texture().get_image().save_png("%s/floor_site%d_%d.png" % [dir, site, i])
+			i += 1
+	get_tree().quit(0)
+
+
 func _shot_hud() -> void:
 	host()
 	var dir := OS.get_environment("SHOT_DIR")
