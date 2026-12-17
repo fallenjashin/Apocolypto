@@ -26,6 +26,10 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const GAS_RADIUS := 4.0          # a popped Bloater's gas cloud...
+const GAS_TIME := 6.0            # ...lasts this long...
+const GAS_DPS := 6.0             # ...hurts people inside this much a second...
+const GAS_STUN := 6.0            # ...and knocks out hunters caught in the burst (and keeps them out while inside)
 const CARTS_MAX := 4             # carts in the world at once (each floor you open parks two by its elevator)
 const ROOM_DOOR_REACH := 2.0     # how close you stand to a room door to open or close it with E
 const ROOM_DOOR_CLEAR := 0.9     # a door won't close on anything closer than this to its middle
@@ -73,6 +77,7 @@ var torch_charge := {}        # host only: peer id -> flashlight battery, counte
 var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
 var new_record := false       # the run that just ended beat best_days
 var run_noted := false        # the end of this run has been counted toward the record
+var gas: Array = []           # host only: [[position, seconds_left], ...] popped Bloaters' clouds
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
@@ -518,6 +523,8 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 			spawn_specimen(sp, 12.0, avoid)
 	for i in Floors.sparkers(idx):
 		_spawn_by_power("sparker")
+	for i in Floors.bloaters(idx):
+		spawn_specimen("bloater", 12.0, avoid)
 	_spawn_carts(idx)
 
 
@@ -565,6 +572,7 @@ func _deactivate_floor() -> void:
 		if Level.floor_of(s.global_position.y) != 0:
 			s.queue_free()
 	respawn_queue.clear()
+	gas = gas.filter(func(g): return Level.floor_of(g[0].y) == 0)
 	set_active_floor.rpc(-1, 0)
 
 
@@ -942,7 +950,7 @@ func request_grab(spec_name: String, on: bool) -> void:
 			return
 		for other in specimens():   # one specimen per player
 			if other != s and id in other.held_by:
-				_remove_holder(other, id)
+				_let_go(other, id)
 		if not id in s.held_by:
 			var h := s.held_by
 			h.append(id)
@@ -950,7 +958,79 @@ func request_grab(spec_name: String, on: bool) -> void:
 		if not s.is_cart:
 			_discover(s.species)
 	else:
-		_remove_holder(s, id)
+		_let_go(s, id)
+
+
+## A player lets go on purpose. A Bloater that is awake, has nobody else holding it and isn't
+## beside a cart with room on it pops.
+func _let_go(s: Specimen, id: int) -> void:
+	var last := s.held_by.size() == 1 and id in s.held_by
+	_remove_holder(s, id)
+	if last and s.fragile() and not s.is_stunned() and s.riding == null and not _cart_room_near(s) and Level.pen_site(s.global_position) < 0:
+		pop_bloater(s)
+
+
+func _cart_room_near(s: Specimen) -> bool:
+	for c in carts():
+		if c.riders.size() < Specimen.CART_MAX:
+			var d := s.global_position - c.global_position
+			if Vector2(d.x, d.z).length() <= Specimen.CART_LOAD_DIST and absf(d.y) < 1.5:
+				return true
+	return false
+
+
+## Server only: the loot is gone, and a gas cloud hangs there for a while.
+func pop_bloater(s: Specimen) -> void:
+	var at := s.global_position
+	respawn_queue.append([RESPAWN_DELAY, s.species])
+	gas.append([at, GAS_TIME])
+	gas_fx.rpc(at)
+	for h in hunters():
+		if h.global_position.distance_to(at) <= GAS_RADIUS:
+			h.stun_left = maxf(h.stun_left, GAS_STUN)
+	var lost: int = s.spec.value
+	s.queue_free()
+	_broadcast("A Bloater popped! $%d of loot lost. Stay out of the gas." % lost)
+
+
+## Host only: gas hurts people inside it and keeps hunters knocked out.
+func _tick_gas(dt: float) -> void:
+	for g in gas:
+		g[1] -= dt
+		for p in alive_players():
+			if p.global_position.distance_to(g[0]) <= GAS_RADIUS:
+				damage_player(p.peer_id, GAS_DPS * dt, "Bloater gas", "bloater")
+		for h in hunters():
+			if h.global_position.distance_to(g[0]) <= GAS_RADIUS:
+				h.stun_left = maxf(h.stun_left, 1.0)
+	gas = gas.filter(func(g): return g[1] > 0.0)
+
+
+## A pink-green cloud that hangs and fades.
+@rpc("authority", "call_local", "reliable")
+func gas_fx(pos: Vector3) -> void:
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = GAS_RADIUS
+	sm.height = GAS_RADIUS * 1.2
+	var mat := Level.mat(Color(0.6, 0.85, 0.45, 0.35), 0.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sm.material = mat
+	ball.mesh = sm
+	add_child(ball)
+	ball.global_position = pos
+	var tw := ball.create_tween()
+	tw.tween_interval(GAS_TIME * 0.7)
+	tw.tween_property(mat, "albedo_color:a", 0.0, GAS_TIME * 0.3)
+	tw.tween_callback(ball.queue_free)
+	var snd := AudioStreamPlayer3D.new()
+	snd.stream = Intro._noise_sound(0.6, false)
+	snd.unit_size = 8.0
+	add_child(snd)
+	snd.global_position = pos
+	snd.finished.connect(snd.queue_free)
+	snd.play()
 
 
 func _remove_holder(s: Specimen, id: int) -> void:
@@ -1044,6 +1124,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	for s in Level.SITES.size():
 		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
+	gas.clear()
 	reset_players.rpc()
 	_broadcast("" if dinner else "Day %d. Quota: $%d." % [day, quota()])
 
@@ -1690,6 +1771,7 @@ func _physics_process(delta: float) -> void:
 		return
 	tick_run(delta)
 	_tick_torches(delta)
+	_tick_gas(delta)
 	clock_sync_t += delta
 	if clock_sync_t >= 0.5:
 		clock_sync_t = 0.0
@@ -1989,10 +2071,12 @@ func _selftest() -> void:
 	_check(near_cab, "two mail carts wait in the hallway by the office tower's elevator")
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
+	var ray_skip: Array[RID] = []   # (exclude hands back a copy, so build the list and assign it)
 	for sp in specimens_root.get_children():   # (including ones freed this frame, which still have bodies)
-		ray.exclude.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+		ray_skip.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
 	for c in players_root.get_children():
-		ray.exclude.append((c as Player).get_rid())
+		ray_skip.append((c as Player).get_rid())
+	ray.exclude = ray_skip
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor%s" % (
 		"" if floor_hit.is_empty() else " (hit %s at y %.2f)" % [floor_hit.collider.name, floor_hit.position.y]))
@@ -2308,6 +2392,48 @@ func _selftest() -> void:
 	_check(power and not spk.live(), "on the roof there's no building power, so it's safe there")
 	spk.free()
 	hp[1] = MAX_HP
+	print("Bloater:")
+	_check(Floors.bloaters(0) == 0 and Floors.bloaters(1) == 1 and Floors.bloaters(Floors.site_floors(1)[0]) == 2,
+		"none on the first floor, then one or two a floor")
+	var blo1 := specimen_spawner.spawn(["BL1", "bloater", p.get_hold_point()]) as Specimen
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(blo1.name), true)
+	for i in 20:
+		await get_tree().physics_frame
+	_check(1 in blo1.held_by and not blo1.is_stunned() and blo1.global_position.distance_to(p.get_hold_point()) < 1.5,
+		"one person can hold a Bloater even while it's awake")
+	var blo_stalker := specimen_spawner.spawn(["BL2", "stalker", blo1.global_position + Vector3(2.0, 0, 0)]) as Specimen
+	var blo_bank := credits
+	hp0 = hp_of(1)
+	request_grab.rpc_id(1, String(blo1.name), false)
+	_check(blo1.is_queued_for_deletion() and gas.size() == 1 and credits == blo_bank, "let go of it awake and it pops: the loot is gone")
+	_check(blo_stalker.is_stunned(), "the burst knocks out a Stalker standing in it")
+	await _wait(0.5)
+	_check(hp_of(1) < hp0, "standing in the gas hurts (%d hp lost in half a second)" % roundi(hp0 - hp_of(1)))
+	blo_stalker.free()
+	gas.clear()
+	hp[1] = MAX_HP
+	var blo2 := specimen_spawner.spawn(["BL3", "bloater", p.get_hold_point()]) as Specimen
+	await get_tree().physics_frame
+	blo2.stun_left = 3.0
+	request_grab.rpc_id(1, String(blo2.name), true)
+	request_grab.rpc_id(1, String(blo2.name), false)
+	_check(not blo2.is_queued_for_deletion() and gas.is_empty(), "a stunned Bloater is limp, so you can set it down")
+	blo2.stun_left = 0.0
+	_spawn_carts(active_floor)
+	var blo_cart := carts()[0]
+	blo2.global_position = blo_cart.global_position + Vector3(0.9, 0.5, 0)
+	request_grab.rpc_id(1, String(blo2.name), true)
+	request_grab.rpc_id(1, String(blo2.name), false)
+	for i in 3:
+		await get_tree().physics_frame
+	_check(not blo2.is_queued_for_deletion() and blo2.riding == blo_cart, "set it down awake beside a cart and it rides instead of popping")
+	await _wait(0.5)
+	_check(blo2.riding == blo_cart, "and it stays on the cart while awake")
+	for sp in [blo2]:
+		sp.free()
+	for c in carts():
+		c.free()
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)

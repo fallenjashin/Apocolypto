@@ -100,6 +100,13 @@ static func sparkers(f: int) -> int:
 	return 2 if site_of(f) >= 2 and local_index(f) >= 1 else 1
 
 
+## Bloaters on top of the floor's mix: none on the first floor, one in the office tower, two elsewhere.
+static func bloaters(f: int) -> int:
+	if f <= 0:
+		return 0
+	return 1 if site_of(f) == 0 else 2
+
+
 ## Average payout of one specimen on this floor, in dollars.
 static func average_value(f: int) -> float:
 	var total := 0.0

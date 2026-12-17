@@ -230,6 +230,13 @@ The mazes are gone. Every floor is now laid out like a real building.
 - It's a team job: cutting the power also blinds you, and Stalkers keep hunting in the dark (by flashlight they spot you from further off).
 - Why: you asked for monsters with different ways to tackle them. The Sparker turns the breaker box into part of the hunt, and it is nothing like any Lethal Company monster.
 
+## Bloater (build 25)
+- A new loot specimen worth $180: big, slow and gentle. One person can carry it even while it's awake. None on the first floor, one a floor in the office tower, two elsewhere.
+- If you **let go of it while it's awake**, it pops: the loot is gone and a gas cloud (4 m) hangs there for 6 seconds, hurting anyone inside.
+- A stunned Bloater is limp, so you can set it down safely. Set it down beside a cart with room and it rides the cart, awake or not.
+- The gas knocks out any Stalker caught in the burst, and keeps hunters out while it lasts. Popping one on purpose costs $180 but can save the crew.
+- Why: a monster you have to handle gently, with a hard choice attached, is a different kind of challenge from the fighters and runners.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

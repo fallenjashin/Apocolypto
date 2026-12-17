@@ -17,6 +17,10 @@ const SPECIES := {
 	# does nothing. Cut the breaker first.
 	"sparker": {"label": "Sparker", "color": Color(1.0, 0.85, 0.2), "size": 0.7, "mass": 25.0,
 		"speed": 3.0, "stun": 6.0, "struggle": 1200.0, "value": 220, "temper": "charged"},
+	# Harmless and slow, and one person can carry it even awake. Let go of it while it's awake
+	# and it pops into a cloud of gas (which also knocks out Stalkers).
+	"bloater": {"label": "Bloater", "color": Color(0.9, 0.55, 0.75), "size": 1.0, "mass": 30.0,
+		"speed": 2.0, "stun": 3.0, "struggle": 500.0, "value": 180, "temper": "fragile"},
 	# Not loot: a hunter that stalks the crew. It can be stunned but never captured or sold.
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
@@ -43,6 +47,7 @@ const INFO := {
 	"brute": {"blurb": "huge, slow and territorial"},
 	"glimmer": {"blurb": "rare, blinks away, unstable"},
 	"sparker": {"blurb": "lives on the building's power"},
+	"bloater": {"blurb": "slow and gentle, pops if you drop it"},
 	"stalker": {"blurb": "a hunter. Can't be captured"},
 	"cart": {"blurb": "push it; it carries two stunned specimens"},
 }
@@ -54,6 +59,7 @@ const TEMPERS := {
 	"hunter": {"name": "HUNTER", "hint": "Hunts the crew and hits hard. A prod stuns it for 4 s. It can't be captured."},
 	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
 	"charged": {"name": "CHARGED", "hint": "While the floor has power it shocks anyone close and shrugs off the prod. Cut the breaker (E) first."},
+	"fragile": {"name": "FRAGILE", "hint": "One person can carry it. Let go while it's awake and it pops into gas, unless you set it beside a cart. The gas knocks out Stalkers."},
 	"cart": {"name": "CART", "hint": "Hold right click to push. Drop a stunned specimen beside it to strap it on (two at most)."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
@@ -296,6 +302,10 @@ static func skittish_radius(players_near: int) -> float:
 
 ## A Sparker is live while it is on a floor whose power is on. On the roof there's no
 ## building power, so it is safe there.
+func fragile() -> bool:
+	return str(spec.temper) == "fragile"
+
+
 func live() -> bool:
 	return str(spec.temper) == "charged" and game.power and Level.floor_of(global_position.y) != 0
 
@@ -329,8 +339,8 @@ func _server_tick(delta: float) -> void:
 		_cart_tick(delta)
 		return
 	if riding != null:
-		if is_instance_valid(riding) and not riding.is_queued_for_deletion() and held_by.is_empty() and stun_left > delta:
-			stun_left -= delta * CART_STUN_RATE   # strapped down: the cart keeps it in place
+		if is_instance_valid(riding) and not riding.is_queued_for_deletion() and held_by.is_empty() and (stun_left > delta or fragile()):
+			stun_left = maxf(0.0, stun_left - delta * CART_STUN_RATE)   # strapped down: the cart keeps it in place
 			mood = 0
 			return
 		unstrap()
@@ -429,7 +439,7 @@ func _cart_tick(delta: float) -> void:
 
 
 func can_strap(s: Specimen) -> bool:
-	if s == self or s.is_cart or s.riding != null or not s.is_stunned() or not s.held_by.is_empty():
+	if s == self or s.is_cart or s.riding != null or not (s.is_stunned() or s.fragile()) or not s.held_by.is_empty():
 		return false
 	if bool(s.spec.get("hostile", false)):
 		return false
