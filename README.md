@@ -245,6 +245,15 @@ The mazes are gone. Every floor is now laid out like a real building.
 - A prod on the right crate knocks it out of its disguise, and then it's ordinary loot to carry. Guessing wrong wastes a prod charge.
 - Why: a monster you have to find and read the room for, rather than outrun or outfight.
 
+## Burrower (build 27)
+- A new loot specimen worth $300. It lives in the bottom two floors of each building, the basements, with two on the amusement park's deepest floor.
+- It moves under the floor, so all you see is a bulge in the floor sliding along. You can walk over it, and you can't prod or grab it while it's down there.
+- It hunts by sound. Sprinting within 16 m draws it; walking, or carrying something heavy, is quiet. Catch up to a runner and it bursts up under them (20 hp and a shove).
+- Make noise and then stop, and it comes up where it last heard you, without hurting anyone. It stays up for 4 seconds: prod it then, or it digs back down.
+- The team play: one person sprints as bait and stops, another waits there with the prod.
+- Why: a monster you lure instead of chase, and that punishes the habit of sprinting everywhere.
+- Changed from the first plan: the plan said it would move through vents and be lured with food. The game has no vents or food items, so it moves under the floor and is lured by noise instead. Food bait could be added later as a shop item.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

@@ -527,6 +527,8 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 		spawn_specimen("bloater", 12.0, avoid)
 	for i in Floors.copycats(idx):
 		_spawn_mid_room("copycat", avoid)
+	for i in Floors.burrowers(idx):
+		spawn_specimen("burrower", 12.0, avoid)
 	_spawn_carts(idx)
 
 
@@ -955,6 +957,9 @@ func request_stun(spec_name: String) -> void:
 	if s == null or p == null or s.is_cart or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
 		return
 	_discover(s.species)
+	if s.underground():
+		notify.rpc_id(p.peer_id, "It's under the floor. Make it come up first.")
+		return
 	if s.live():
 		notify.rpc_id(p.peer_id, "The Sparker soaks up the jolt. Cut the power at the breaker first.")
 		return
@@ -972,7 +977,7 @@ func request_grab(spec_name: String, on: bool) -> void:
 		return
 	if on:
 		var p := get_player(id)
-		if p == null or is_dead(id) or bool(s.spec.get("hostile", false)) or p.global_position.distance_to(s.global_position) > 5.0:
+		if p == null or is_dead(id) or bool(s.spec.get("hostile", false)) or s.underground() or p.global_position.distance_to(s.global_position) > 5.0:
 			return
 		for other in specimens():   # one specimen per player
 			if other != s and id in other.held_by:
@@ -2523,6 +2528,61 @@ func _selftest() -> void:
 	if cc2:
 		cc2.free()
 	hp[1] = MAX_HP
+	print("Burrower:")
+	_check(Floors.burrowers(0) == 0 and Floors.burrowers(Floors.site_floors(0).back()) == 1
+		and Floors.burrowers(Floors.site_floors(3).back()) == 2 and Floors.burrowers(Floors.site_floors(3)[0]) == 0,
+		"only in the bottom floors of each building, two in the park's deepest")
+	var bur_home := p.global_position
+	var bur_front := p.look_dir()
+	bur_front.y = 0.0
+	bur_front = bur_front.normalized()
+	var bur1 := specimen_spawner.spawn(["BU1", "burrower", bur_home + bur_front * 6.0 + Vector3(0, 0.45, 0)]) as Specimen
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	_check(bur1.underground() and bur1.mound.visible and not bur1.pivot.visible and bur1.collision_layer == 0,
+		"it starts under the floor: only a bulge in the floor shows, and you walk right over it")
+	request_stun.rpc_id(1, String(bur1.name))
+	request_grab.rpc_id(1, String(bur1.name), true)
+	_check(not bur1.is_stunned() and not 1 in bur1.held_by, "under the floor it can't be prodded or grabbed")
+	for i in 60:   # walking pace back and forth
+		p.global_position = bur_home + bur_front * (0.06 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+	_check(bur1.underground() and not bur1.dig_heard, "walking is quiet: it doesn't come")
+	var bur_erupted := false
+	for i in 240:   # sprinting on the spot
+		p.global_position = bur_home + bur_front * (0.2 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+		if not bur1.underground():
+			bur_erupted = true
+			break
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	_check(bur_erupted and hp_of(1) == MAX_HP - Specimen.ERUPT_DAMAGE and p.knock.length() > 1.0,
+		"run and it tunnels over and bursts up under you (%d hp)" % roundi(MAX_HP - hp_of(1)))
+	p.knock = Vector3.ZERO
+	hp[1] = MAX_HP
+	request_stun.rpc_id(1, String(bur1.name))
+	_check(bur1.is_stunned(), "once it's up, a prod knocks it out")
+	bur1.stun_left = 0.0
+	bur1.surface_t = 0.05
+	await _wait(0.2)
+	_check(bur1.underground(), "left alone, it digs back down")
+	bur1.global_position = bur_home + bur_front * 8.0 + Vector3(0, 0.45, 0)
+	for i in 4:   # a few running steps, then gone
+		p.global_position = bur_home + bur_front * (0.2 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+	var bur_spot := p.global_position
+	p.global_position = stand
+	for i in 240:
+		await get_tree().physics_frame
+		if not bur1.underground():
+			break
+	_check(not bur1.underground() and Vector2(bur1.global_position.x - bur_spot.x, bur1.global_position.z - bur_spot.z).length() < 1.0
+		and hp_of(1) == MAX_HP, "make noise and stop: it comes up where it heard you, and nobody gets hurt")
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	bur1.free()
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)

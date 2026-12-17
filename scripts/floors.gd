@@ -115,6 +115,17 @@ static func copycats(f: int) -> int:
 	return 2 if site_of(f) == 3 and local_index(f) >= 1 else 1
 
 
+## Burrowers on top of the floor's mix: they live in the bottom two floors of each building
+## (the basements), and the amusement park's deepest floor has two.
+static func burrowers(f: int) -> int:
+	if f <= 0:
+		return 0
+	var depth := site_floors(site_of(f)).size() - 1 - local_index(f)
+	if depth == 0:
+		return 2 if site_of(f) == 3 else 1
+	return 1 if depth == 1 and local_index(f) >= 1 else 0
+
+
 ## Average payout of one specimen on this floor, in dollars.
 static func average_value(f: int) -> float:
 	var total := 0.0
