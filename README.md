@@ -252,7 +252,14 @@ The mazes are gone. Every floor is now laid out like a real building.
 - Make noise and then stop, and it comes up where it last heard you, without hurting anyone. It stays up for 4 seconds: prod it then, or it digs back down.
 - The team play: one person sprints as bait and stops, another waits there with the prod.
 - Why: a monster you lure instead of chase, and that punishes the habit of sprinting everywhere.
-- Changed from the first plan: the plan said it would move through vents and be lured with food. The game has no vents or food items, so it moves under the floor and is lured by noise instead. Food bait could be added later as a shop item.
+- Changed from the first plan: the plan said it would move through vents and be lured with food. The game has no vents, so it moves under the floor and is lured by noise, or by Food Bait (below).
+
+## Food Bait (build 28)
+- A new store item: $60 each, up to three a day, shared by the crew like the bank. Leftover bait spoils overnight.
+- Press G on a floor to drop one where you stand. Any Burrower within 25 m smells it, tunnels over and comes up quietly to eat it, staying up for 10 seconds instead of 4. Bait beats noise: a hungry Burrower ignores runners.
+- Bait lies on the floor for 60 seconds, and is gone when the crew leaves the floor.
+- The host keeps the count and decides where bait lies, so a client can't fake bait it never bought.
+- Why: a quiet, planned way to catch a Burrower, for crews who'd rather spend money than risk a runner.
 
 ## Not in yet (next steps, in order)
 

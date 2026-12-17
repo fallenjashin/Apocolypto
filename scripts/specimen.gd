@@ -103,6 +103,7 @@ const LOUD_SPEED := 6.0       # ...when they move faster than this (sprinting; w
 const ERUPT_DIST := 1.2       # it bursts up under a runner this close
 const ERUPT_DAMAGE := 20.0
 const ERUPT_PUSH := 6.0
+const BAIT_EAT_TIME := 10.0   # seconds a Burrower stays up eating Food Bait
 const SURFACE_TIME := 4.0     # seconds it stays up, awake, before digging back down
 const SHY_LIGHTS := 1         # how many flashlight beams freeze a Shy specimen (see Player.TORCH_*)
 const FUSE_TIME := 3.0        # volatile specimens: seconds from waking up to exploding
@@ -137,6 +138,7 @@ var home := Vector3.ZERO
 var zap_cd := 0.0           # server: a live Sparker's time until its next shock
 var glow: OmniLight3D       # Sparkers only: lit while live, so you can see the danger
 var dig_to := NO_PLAN       # server, Burrowers: where it is heading under the floor
+var dig_bait := -1          # server, Burrowers: the id of the Food Bait it is heading for, or -1
 var dig_heard := false      # server, Burrowers: true when dig_to is where it heard running (not a wander)
 var surface_t := 0.0        # server, Burrowers: seconds above ground left
 var heard := {}             # server, Burrowers: peer id -> last position, to tell who is running
@@ -387,6 +389,16 @@ func _burrow_tick(delta: float) -> bool:
 		return false
 	if not freeze:
 		dig()
+	var food: Array = game.bait_near(global_position, Game.BAIT_RANGE)
+	if not food.is_empty():   # hunger beats noise: food on the floor always wins
+		dig_to = Vector3(food[1].x, global_position.y, food[1].z)
+		dig_bait = int(food[0])
+		dig_heard = true
+		loud = []
+	elif dig_bait >= 0:
+		dig_bait = -1        # the bait is gone (eaten, spoiled, or the floor closed)
+		dig_to = NO_PLAN
+		dig_heard = false
 	var best: Player = null
 	for p in loud:
 		if best == null or p.global_position.distance_to(global_position) < best.global_position.distance_to(global_position):
@@ -402,7 +414,12 @@ func _burrow_tick(delta: float) -> bool:
 			_erupt(best)
 			return true
 		if to.length() < 0.3:
-			if dig_heard:
+			if dig_bait >= 0:
+				var eaten := dig_bait
+				_surface_at(dig_to)
+				surface_t = BAIT_EAT_TIME
+				game.eat_bait(eaten)
+			elif dig_heard:
 				_surface_at(dig_to)
 			else:
 				dig_to = NO_PLAN
@@ -472,6 +489,7 @@ func _come_up(at: Vector3) -> void:
 	surface_t = SURFACE_TIME
 	dig_to = NO_PLAN
 	dig_heard = false
+	dig_bait = -1
 	freeze = false
 	linear_velocity = Vector3.ZERO
 

@@ -106,7 +106,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nG: drop Food Bait (lures a Burrower up)\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -552,7 +552,7 @@ func refresh_shop() -> void:
 		var info := VBoxContainer.new()
 		info.custom_minimum_size.x = 420
 		var name_lbl := Label.new()
-		var tag := "  (bought today: %d / %d)" % [lvl, Shop.max_level(id)] if id == "daylight" \
+		var tag := "  (bought today: %d / %d)" % [lvl, Shop.max_level(id)] if id in Shop.DAILY \
 			else "  Lv %d / %d" % [lvl, Shop.max_level(id)]
 		name_lbl.text = item.title + tag
 		name_lbl.add_theme_font_size_override("font_size", 20)
@@ -712,8 +712,9 @@ func _top_text() -> String:
 	var met := "   QUOTA MET" if g.earned_today >= g.quota() else ""
 	var crew := g.players_root.get_child_count()
 	var alive := g.alive_players().size()
-	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
-		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
+	var bait := "   ·   Bait: %d (G)" % g.bait_left if g.bait_left > 0 else ""
+	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d%s" % [
+		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew, bait]
 
 
 func _banner_text() -> String:

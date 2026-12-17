@@ -230,6 +230,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		game.toggle_elevator()
 	elif event.is_action_pressed("torch"):
 		toggle_torch()
+	elif event.is_action_pressed("bait"):
+		game.request_bait.rpc_id(1)
 	elif event.is_action_pressed("prod"):
 		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open or game.hud.tv_open or game.hud.table_menu_open:
 			return   # clicking the world shouldn't close a panel by accident

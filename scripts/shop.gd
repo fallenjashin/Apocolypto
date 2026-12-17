@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## Prices and strengths are a first guess. Tune them after playtests.
 
-const ORDER := ["battery", "coils", "harness", "boots", "daylight"]
+const ORDER := ["battery", "coils", "harness", "boots", "daylight", "bait"]
 
 ## costs[level] is the price of the NEXT level, so costs.size() is the max level.
 const ITEMS := {
@@ -15,8 +15,10 @@ const ITEMS := {
 	"harness": {"title": "Carry Harness", "desc": "Heavy loads slow you down much less", "costs": [180, 320]},
 	"boots": {"title": "Sprint Boots", "desc": "Sprint 12% faster", "costs": [100, 200]},
 	"daylight": {"title": "Floodlights", "desc": "+45 seconds on today's clock (twice a day, while the clock runs)", "costs": [120, 120]},
+	"bait": {"title": "Food Bait", "desc": "Drop it on a floor (G). A Burrower comes up to eat it and stays up longer. Up to 3 a day; it spoils overnight.", "costs": [60, 60, 60]},
 }
 const DAYLIGHT_SECONDS := 45.0
+const DAILY := ["daylight", "bait"]   # bought per day, not upgrades that last the run
 
 
 static func max_level(id: String) -> int:

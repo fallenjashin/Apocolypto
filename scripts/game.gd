@@ -26,6 +26,8 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const BAIT_TIME := 60.0           # Food Bait lies on the floor this long before it's no good
+const BAIT_RANGE := 25.0          # a Burrower smells it this far away
 const GAS_RADIUS := 4.0          # a popped Bloater's gas cloud...
 const GAS_TIME := 6.0            # ...lasts this long...
 const GAS_DPS := 6.0             # ...hurts people inside this much a second...
@@ -77,6 +79,11 @@ var torch_charge := {}        # host only: peer id -> flashlight battery, counte
 var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
 var new_record := false       # the run that just ended beat best_days
 var run_noted := false        # the end of this run has been counted toward the record
+var bait_bought := 0      # Food Bait bought today
+var bait_left := 0        # Food Bait the crew is carrying (shared, like the bank)
+var baits: Array = []     # [[id, position, seconds_left], ...] bait lying on the floor (host decides, synced in run state)
+var next_bait_id := 0
+var bait_nodes := {}      # every machine: bait id -> its mesh
 var gas: Array = []           # host only: [[position, seconds_left], ...] popped Bloaters' clouds
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
@@ -147,7 +154,7 @@ func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
 func _setup_input() -> void:
 	var keys := {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"jump": KEY_SPACE, "sprint": KEY_SHIFT, "menu": KEY_ESCAPE,
-		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F}
+		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F, "bait": KEY_G}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -601,6 +608,9 @@ func _deactivate_floor() -> void:
 			s.queue_free()
 	respawn_queue.clear()
 	gas = gas.filter(func(g): return Level.floor_of(g[0].y) == 0)
+	if not baits.is_empty():
+		baits.clear()   # bait left on a floor is gone with the floor
+		_broadcast("")
 	set_active_floor.rpc(-1, 0)
 
 
@@ -1140,6 +1150,9 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	time_left = DAY_SECONDS
 	earned_today = 0
 	daylight_bought = 0
+	bait_bought = 0
+	bait_left = 0     # it spoils overnight
+	baits.clear()
 	hp.clear()
 	dead.clear()
 	deaths_today = 0
@@ -1292,6 +1305,7 @@ func _state_dict() -> Dictionary:
 	return {"day": day, "phase": int(phase), "phase_t": phase_t, "time_left": time_left,
 		"earned": earned_today, "bank": credits, "delivered": delivered,
 		"upgrades": upgrades, "daylight": daylight_bought,
+		"bait": [bait_bought, bait_left, baits],
 		"floor": active_floor, "fseed": floor_seed, "doors": doors, "rdoors": room_doors, "power": power,
 		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note, "tv": tv_table, "seen": seen.keys()}
 
@@ -1307,6 +1321,12 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	delivered = st.delivered
 	upgrades = st.upgrades.duplicate()
 	daylight_bought = st.daylight
+	var bt: Array = st.get("bait", [0, 0, []])
+	bait_bought = int(bt[0])
+	bait_left = int(bt[1])
+	if not multiplayer.is_server():
+		baits = bt[2].duplicate(true)
+	_show_baits()
 	if st.floor != active_floor or st.fseed != floor_seed:
 		_build_floor(st.floor, st.fseed)
 	doors = st.doors.duplicate()
@@ -1565,7 +1585,11 @@ func _tick_danger(dt: float) -> void:
 # --- The store ---------------------------------------------------------------
 
 func level_of(id: String) -> int:
-	return daylight_bought if id == "daylight" else Shop.level_of(upgrades, id)
+	if id == "daylight":
+		return daylight_bought
+	if id == "bait":
+		return bait_bought
+	return Shop.level_of(upgrades, id)
 
 
 ## Why `id` can't be bought right now ("" means it can). Shared by the server's
@@ -1605,9 +1629,80 @@ func request_buy(id: String) -> void:
 	if id == "daylight":
 		daylight_bought += 1
 		time_left += Shop.DAYLIGHT_SECONDS
+	elif id == "bait":
+		bait_bought += 1
+		bait_left += 1
 	else:
 		upgrades[id] = lvl + 1
-	_broadcast("%s bought %s%s." % [p.tag.text, Shop.ITEMS[id].title, "" if id == "daylight" else " (level %d)" % (lvl + 1)])
+	_broadcast("%s bought %s%s." % [p.tag.text, Shop.ITEMS[id].title, "" if id in Shop.DAILY else " (level %d)" % (lvl + 1)])
+
+
+## A player drops Food Bait where they stand. The host checks they have some and are on a floor.
+@rpc("any_peer", "call_local", "reliable")
+func request_bait() -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	var p := get_player(id)
+	if p == null or is_dead(id):
+		return
+	if Level.floor_of(p.global_position.y) == 0 or active_floor < 0:
+		notify.rpc_id(id, "Bait only works down on a floor, where the Burrowers are.")
+		return
+	if bait_left <= 0:
+		notify.rpc_id(id, "No bait left. The store sells Food Bait.")
+		return
+	bait_left -= 1
+	next_bait_id += 1
+	var at := Vector3(p.global_position.x, Level.ground_y(p.global_position.y), p.global_position.z)
+	baits.append([next_bait_id, at, BAIT_TIME])
+	_broadcast("%s dropped Food Bait." % p.tag.text)
+
+
+## Server only: the bait nearest `pos` within `range_m` on the same floor, or [] if none.
+func bait_near(pos: Vector3, range_m: float) -> Array:
+	var best: Array = []
+	for b in baits:
+		var d := (b[1] as Vector3).distance_to(pos)
+		if d <= range_m and (best.is_empty() or d < (best[1] as Vector3).distance_to(pos)):
+			best = b
+	return best
+
+
+## Server only: a Burrower ate this bait.
+func eat_bait(id: int) -> void:
+	baits = baits.filter(func(b): return int(b[0]) != id)
+	_broadcast("")
+
+
+func _tick_baits(dt: float) -> void:
+	if baits.is_empty():
+		return
+	var before := baits.size()
+	for b in baits:
+		b[2] -= dt
+	baits = baits.filter(func(b): return float(b[2]) > 0.0)
+	if baits.size() != before:
+		_broadcast("")
+
+
+## Every machine: one small glowing lump of meat per bait on the floor.
+func _show_baits() -> void:
+	var live := {}
+	for b in baits:
+		var id := int(b[0])
+		live[id] = true
+		if not bait_nodes.has(id):
+			var n := Node3D.new()
+			add_child(n)
+			n.global_position = b[1]
+			Level.box(n, Vector3(0, 0.08, 0), Vector3(0.3, 0.16, 0.22), Color(0.75, 0.25, 0.2), false, Vector3(0, 0.4, 0), 0.4)
+			Level.box(n, Vector3(0.12, 0.05, 0.05), Vector3(0.14, 0.1, 0.12), Color(0.9, 0.75, 0.6), false)
+			bait_nodes[id] = n
+	for id in bait_nodes.keys():
+		if not live.has(id):
+			bait_nodes[id].queue_free()
+			bait_nodes.erase(id)
 
 
 ## A specimen shoved a player (Territorial slam). Only that player's own machine applies it.
@@ -1803,6 +1898,7 @@ func _physics_process(delta: float) -> void:
 	tick_run(delta)
 	_tick_torches(delta)
 	_tick_gas(delta)
+	_tick_baits(delta)
 	clock_sync_t += delta
 	if clock_sync_t >= 0.5:
 		clock_sync_t = 0.0
@@ -2499,8 +2595,9 @@ func _selftest() -> void:
 	p.knock = Vector3.ZERO
 	p.head.rotation = Vector3.ZERO
 	var cc_d0 := cc1.global_position.distance_to(p.global_position)
-	await _wait(1.0)
-	_check(cc1.global_position.distance_to(p.global_position) > cc_d0 + 0.5 and not cc1.hidden(), "then it runs off")
+	await _wait(1.5)
+	_check(cc1.global_position.distance_to(p.global_position) > cc_d0 + 0.5 and not cc1.hidden(),
+		"then it runs off (%.1f m to %.1f m, mood %d)" % [cc_d0, cc1.global_position.distance_to(p.global_position), cc1.mood])
 	p.global_position = stand
 	cc1.hide_t = 0.1
 	await _wait(0.3)
@@ -2580,6 +2677,24 @@ func _selftest() -> void:
 			break
 	_check(not bur1.underground() and Vector2(bur1.global_position.x - bur_spot.x, bur1.global_position.z - bur_spot.z).length() < 1.0
 		and hp_of(1) == MAX_HP, "make noise and stop: it comes up where it heard you, and nobody gets hurt")
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	bur1.dig()
+	bur1.global_position = bur_home + bur_front * 10.0 + Vector3(0, 0.45, 0)
+	bait_left = 1
+	request_bait.rpc_id(1)
+	await get_tree().process_frame
+	_check(bait_left == 0 and baits.size() == 1 and bait_nodes.size() == 1, "drop Food Bait (G) and it lies on the floor")
+	var bur_bait: Vector3 = baits[0][1]
+	p.global_position = stand
+	for i in 300:
+		await get_tree().physics_frame
+		if not bur1.underground():
+			break
+	_check(not bur1.underground() and Vector2(bur1.global_position.x - bur_bait.x, bur1.global_position.z - bur_bait.z).length() < 1.0
+		and baits.is_empty() and bur1.surface_t > Specimen.SURFACE_TIME, "a Burrower smells it, comes up quietly and eats it, staying up longer")
+	await get_tree().process_frame
+	_check(bait_nodes.is_empty(), "the eaten bait is gone for everyone")
 	p.global_position = bur_home
 	p.velocity = Vector3.ZERO
 	bur1.free()
@@ -3308,11 +3423,17 @@ func _selftest() -> void:
 	var capped := credits
 	request_buy.rpc_id(1, "daylight")
 	_check(daylight_bought == 2 and credits == capped, "Floodlights are limited to twice a day")
+	for i in 4:
+		request_buy.rpc_id(1, "bait")
+	_check(bait_bought == 3 and bait_left == 3, "Food Bait: up to three a day, shared by the crew")
+	request_bait.rpc_id(1)
+	_check(bait_left == 3 and baits.is_empty(), "bait can't be dropped on the roof")
 	earned_today = quota()
 	time_left = 0.1
 	tick_run(0.2)
 	tick_run(SUMMARY_SECONDS + 0.1)
 	_check(day == 3 and daylight_bought == 0, "the daily Floodlight limit resets each day")
+	_check(bait_bought == 0 and bait_left == 0, "leftover bait spoils overnight")
 	new_run()
 	_check(upgrades.is_empty(), "a new run clears every upgrade")
 	print("Intro cinematic:")
