@@ -261,6 +261,11 @@ The mazes are gone. Every floor is now laid out like a real building.
 - The host keeps the count and decides where bait lies, so a client can't fake bait it never bought.
 - Why: a quiet, planned way to catch a Burrower, for crews who'd rather spend money than risk a runner.
 
+## Credits screen (build 29)
+- A Credits button on the title screen and in the Esc menu opens a scrolling list of who made what, where it came from and its license, ending with the Godot Engine's MIT license text. Esc backs out of it.
+- The list lives in scripts/credits.gd. Every file put under assets/ must have an entry there with its author, source and license, or the selftest fails. So nothing downloaded can ship uncredited.
+- No downloaded assets yet: this build environment can't reach the free asset sites (Kenney, Poly Haven), so every model, texture and sound is still made in code.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

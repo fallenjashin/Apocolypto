@@ -873,6 +873,9 @@ func zip_go(id: int, from: Vector3, to: Vector3, dur: float) -> void:
 # --- The pause menu -------------------------------------------
 
 func toggle_menu() -> void:
+	if hud.credits_open:
+		hud.close_credits()   # Esc backs out of the credits into the menu
+		return
 	if hud.menu_open:
 		close_menu()
 		return
@@ -3302,6 +3305,16 @@ func _selftest() -> void:
 	tick_run(0.2)
 	_check(not hud.menu_btns.has("day") and not hud.menu_btns.has("run"), "there is no restart-the-day or restart-the-run button")
 	_check(hud.menu_btns.has("title") and hud.menu_btns.has("resume") and hud.menu_btns.has("quit"), "the menu offers Resume, Main menu and Quit")
+	hud.open_menu()
+	hud.menu_btns.credits.pressed.emit()
+	var credits_body := hud.credits_root.find_child("Body", true, false) as Label
+	_check(hud.credits_open and credits_body != null and credits_body.text.contains("Godot Engine") and credits_body.text.contains("Permission is hereby granted"),
+		"the menu has a Credits screen naming every source and license, the engine's included")
+	toggle_menu()
+	_check(not hud.credits_open and hud.menu_open, "Esc backs out of the credits")
+	hud.close_menu()
+	_check(Credits.missing().is_empty() and Credits.incomplete().is_empty(),
+		"every file under assets/ has a credits entry with its author, source and license %s" % str(Credits.missing() + Credits.incomplete()))
 	_check(not InputMap.has_action("restart"), "and no restart key")
 	toggle_menu()
 	_check(hud.menu_open and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Esc opens the menu")
