@@ -22,6 +22,8 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const SPAWN_JITTER := 0.75      # specimens appear up to this far from a cell's centre (furniture stays further out)
+const STAIR_SPREAD := 0.9       # how far from the stairwell's centre people and cargo arrive
 const BRIEFING_SECONDS := 6.0
 const FIRST_BRIEFING_SECONDS := 24.0   # day 1 waits for the asteroid, the panic and the helicopter drops
 const SUMMARY_SECONDS := 12.0
@@ -246,7 +248,7 @@ func _spawn_specimen_node(data: Variant) -> Node:
 
 ## Server only. Puts one specimen on the active floor, on a random open cell away from
 ## the crew. Does nothing when no floor is open.
-func spawn_specimen(sp: String, min_player_dist := 12.0) -> void:
+func spawn_specimen(sp: String, min_player_dist := 12.0, avoid := Specimen.NO_PLAN) -> void:
 	if active_floor < 0 or floor_info.is_empty():
 		return
 	var cells: Array = floor_info.cells
@@ -259,10 +261,12 @@ func spawn_specimen(sp: String, min_player_dist := 12.0) -> void:
 		for c in players_root.get_children():
 			if (c as Node3D).global_position.distance_to(pos) < min_player_dist:
 				clear = false
+		if is_finite(avoid.x) and avoid.distance_to(pos) < min_player_dist:
+			clear = false   # where the crew is about to arrive (the stairwell)
 		if clear:
 			break
 		pos = cells.pick_random()
-	pos += Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5))
+	pos += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
 	next_spec_id += 1
 	specimen_spawner.spawn(["S%d" % next_spec_id, sp, pos])
 
@@ -370,6 +374,97 @@ func _travel(p: Player, target: int) -> void:
 		_broadcast("The crew rides up to the roof." if up_site == 0 else "The crew rides up to the %s roof." % Level.SITES[up_site].name)
 
 
+# --- The stairwell -------------------------------------------------------------
+# Every floor has a stairwell. It goes one floor up or down in the same building, or up to the
+# roof from the top floor. Only one floor exists at a time, so going to another floor takes
+# the whole crew on this floor: everyone has to be in the stairwell. Anything you carry (or
+# that is standing in the stairwell) comes along, like in the elevator.
+
+func in_stairwell(pos: Vector3) -> bool:
+	return active_floor >= 0 and Floors.in_zone(floor_info.get("stairs", {}), pos)
+
+
+## Why `p` can't take the stairs one floor deeper (dir = 1) or up (dir = -1). "" = they can.
+func stairs_problem(p: Player, dir: int) -> String:
+	if phase != Phase.PLAYING:
+		return "The stairs only matter while the day's clock is running."
+	if is_dead(p.peer_id):
+		return "You can't climb while dead."
+	if not in_stairwell(p.global_position):
+		return "Stand in the stairwell first."
+	var target := Floors.stair_target(active_floor, dir)
+	if target == Floors.NO_FLOOR:
+		return "This is the bottom floor. The stairs don't go any lower."
+	if target >= 0:
+		var missing := 0
+		for c in players_root.get_children():
+			var q := c as Player
+			if not is_dead(q.peer_id) and Level.floor_of(q.global_position.y) != 0 and not in_stairwell(q.global_position):
+				missing += 1
+		if missing > 0:
+			return "Everyone on this floor has to be in the stairwell first (%d missing)." % missing
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_stairs(dir: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	var p := get_player(id)
+	if p == null:
+		return
+	var problem := stairs_problem(p, dir)
+	if problem != "":
+		notify.rpc_id(id, problem)
+		return
+	_take_stairs(dir)
+
+
+## Server only. Moves everyone and everything in the stairwell to the next floor (or the roof).
+func _take_stairs(dir: int) -> void:
+	var target := Floors.stair_target(active_floor, dir)
+	var site := active_site()
+	var src: Vector3 = floor_info.stairs.zone_c
+	var riders: Array[Player] = []
+	for c in players_root.get_children():
+		if in_stairwell((c as Node3D).global_position) and not is_dead((c as Player).peer_id):
+			riders.append(c as Player)
+	var cargo: Array[Specimen] = []
+	var offsets: Array[Vector3] = []
+	for sp in specimens():
+		if in_stairwell(sp.global_position):
+			cargo.append(sp)
+			offsets.append(_spread(sp.global_position - src))
+	if target >= 0:
+		# Park the cargo on the roof for a moment, so closing this floor doesn't delete it.
+		for sp in cargo:
+			sp.global_position = Level.site_origin(site) + Vector3(0, 1.0, 0)
+		_deactivate_floor()
+		_activate_floor(target, true)
+	var dst: Vector3 = floor_info.stairs.zone_c if target >= 0 else Level.roof_cabs[site].zone_c
+	for r in riders:
+		var spot := dst + _spread(r.global_position - src)
+		spot.y = dst.y - 1.0 + 0.05
+		teleport_player.rpc(r.peer_id, spot)
+	for i in cargo.size():
+		var sp := cargo[i]
+		sp.global_position = dst + offsets[i]
+		sp.linear_velocity = Vector3.ZERO
+		sp.home = sp.global_position
+	if target < 0 and players_on_floor() == 0:
+		_deactivate_floor()
+	if target >= 0:
+		_broadcast("The crew takes the stairs %s to floor %d." % ["down" if dir > 0 else "up", int(Floors.LIST[target].number)])
+	else:
+		_broadcast("The crew climbs the stairs to the roof.")
+
+
+## Keeps an arrival close to the middle of the stairwell (or the elevator, on the roof), clear of the stairs.
+func _spread(offset: Vector3) -> Vector3:
+	return Vector3(clampf(offset.x, -STAIR_SPREAD, STAIR_SPREAD), offset.y, clampf(offset.z, -STAIR_SPREAD, STAIR_SPREAD))
+
+
 @rpc("authority", "call_local", "reliable")
 func teleport_player(id: int, pos: Vector3) -> void:
 	var p := local_player()
@@ -381,14 +476,17 @@ func teleport_player(id: int, pos: Vector3) -> void:
 
 
 ## Server only: opens a floor, fills it with specimens in the floor's mix.
-func _activate_floor(idx: int) -> void:
+func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 	floor_runs += 1
 	var seed_v := hash([day, idx, floor_runs])
 	set_active_floor.rpc(idx, seed_v)
+	var avoid := Specimen.NO_PLAN
+	if arriving_by_stairs and floor_info.has("stairs") and not floor_info.stairs.is_empty():
+		avoid = floor_info.stairs.zone_c
 	var counts := Floors.counts(idx)
 	for sp in counts:
 		for i in counts[sp]:
-			spawn_specimen(sp)
+			spawn_specimen(sp, 12.0, avoid)
 
 
 ## Server only: closes the floor. Anything still down there is lost, like loot left behind.
@@ -474,8 +572,8 @@ func toggle_elevator() -> void:
 	if cab_of(p.global_position) < 0 and Level.zip_dest(p.global_position) >= 0 and not p.zipping:
 		request_zip.rpc_id(1)
 		return
-	if cab_of(p.global_position) < 0:
-		hud.toast("Step inside the elevator and press E at its panel, or stand at a zipline post and press E.")
+	if cab_of(p.global_position) < 0 and not in_stairwell(p.global_position):
+		hud.toast("Step inside the elevator or the stairwell and press E, or stand at a zipline post and press E.")
 		return
 	if hud.shop_open:
 		close_shop()
@@ -1641,6 +1739,56 @@ func _selftest() -> void:
 	_check(spots_clear, "no furniture stands on a spot where specimens appear")
 	_check(int(floor_info.parts.props) > 20 and floor_info.parts.signs.size() == fp.doors.size(),
 		"rooms are furnished (%d pieces) and every doorway has a sign" % int(floor_info.parts.props))
+	print("Stairwell:")
+	var reach_ok := true
+	for item in Props.ITEMS:
+		if Props.reach(item) > Props.MAX_REACH:
+			reach_ok = false
+			print("    %s reaches %.2f m" % [item, Props.reach(item)])
+	var biggest := 0.0
+	for sp in Specimen.SPECIES:
+		biggest = maxf(biggest, float(Specimen.SPECIES[sp].size) / 2)
+	_check(reach_ok and SPAWN_JITTER + biggest <= Floors.CELL / 2 - Props.MAX_REACH,
+		"furniture stays close to the walls, so specimens never appear inside it")
+	var top := Floors.site_floors(0)
+	_check(Floors.stair_target(top[0], -1) == Floors.ROOF and Floors.stair_target(top[0], 1) == top[1]
+		and Floors.stair_target(top[-1], 1) == Floors.NO_FLOOR and Floors.stair_target(Floors.site_floors(1)[0], 1) == Floors.site_floors(1)[1],
+		"stairs lead one floor down or up in the same building, and up to the roof from the top floor")
+	_check(not floor_info.stairs.is_empty(), "the floor has a stairwell you can stand in")
+	_check(stairs_problem(p, 1) != "", "outside the stairwell the stairs do nothing")
+	var stair_c: Vector3 = floor_info.stairs.zone_c
+	p.global_position = stair_c + Vector3(0.3, -0.95, 0.2)
+	var hauler := specimen_spawner.spawn(["ST1", "skitter", stair_c + Vector3(-0.5, -0.4, 0.5)]) as Specimen
+	_check(stairs_problem(p, 1) == "" and stairs_problem(p, -1) == "", "in the stairwell you can go down a floor, or up to the roof from the top floor")
+	var buddy3 := player_spawner.spawn([3]) as Player
+	buddy3.global_position = Floors.cell_center(Vector2i(0, 0), Floors.EXP_Y + 0.05)
+	_check(stairs_problem(p, 1).contains("1 missing"), "you can't change floors while a crewmate on this floor is outside the stairwell")
+	_check(stairs_problem(p, -1) == "", "but you can still climb to the roof (the floor stays open for them)")
+	buddy3.global_position = stair_c + Vector3(-0.6, -0.95, -0.6)
+	var before_seed := floor_seed
+	var came_along: Array[Specimen] = []
+	for sp in specimens():
+		if in_stairwell(sp.global_position):
+			came_along.append(sp)
+	request_stairs.rpc_id(1, 1)
+	_check(active_floor == top[1] and floor_seed != before_seed, "taking the stairs down opens the next floor")
+	_check(in_stairwell(p.global_position), "the crew arrives in the new floor's stairwell")
+	# (A real crewmate's own game moves them when the teleport arrives; here we do it by hand.)
+	buddy3.global_position = floor_info.stairs.zone_c + Vector3(-0.6, -0.95, -0.6)
+	_check(is_instance_valid(hauler) and not hauler.is_queued_for_deletion() and in_stairwell(hauler.global_position),
+		"loot standing in the stairwell comes along")
+	var crowded := false
+	for sp in specimens():
+		if not came_along.has(sp) and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
+			crowded = true
+	_check(not crowded, "no specimens are waiting right at the bottom of the stairs")
+	request_stairs.rpc_id(1, -1)
+	_check(active_floor == top[0] and in_stairwell(p.global_position), "and the stairs go back up a floor")
+	buddy3.queue_free()
+	if is_instance_valid(hauler):
+		hauler.queue_free()
+	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
+	await _wait(0.1)
 	_check(travel_problem(p, 1) != "" and travel_problem(p, -1) == "", "from a floor the elevator only goes up")
 	var buddy2 := player_spawner.spawn([2]) as Player
 	buddy2.global_position = stand

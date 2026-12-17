@@ -35,6 +35,8 @@ const LIST := [
 	{"number": 1, "site": 3, "cells": Vector2i(15, 15), "count": 26, "mix": {"skitter": 0.00, "brute": 0.25, "glimmer": 0.75}},
 ]
 const SPECIES_ORDER := ["skitter", "brute", "glimmer"]
+const ROOF := -1        # stair_target: the stairs lead up to the roof
+const NO_FLOOR := -2    # stair_target: there is nothing that way
 
 
 ## Indices into LIST of the floors that belong to a site (0 = our building).
@@ -51,6 +53,18 @@ static func local_index(f: int) -> int:
 	if f < 0 or f >= LIST.size():
 		return maxi(f, 0)
 	return site_floors(int(LIST[f].site)).find(f)
+
+
+## Where the stairs from floor `f` lead: one floor deeper (dir = 1) or up (dir = -1) in the same
+## building. Up from the top floor is the roof (ROOF); down from the bottom floor is NO_FLOOR.
+static func stair_target(f: int, dir: int) -> int:
+	var list := site_floors(site_of(f))
+	var j := list.find(f) + dir
+	if j < 0:
+		return ROOF
+	if j >= list.size():
+		return NO_FLOOR
+	return list[j]
 
 
 static func site_of(f: int) -> int:
@@ -320,6 +334,14 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73))
 	var parts := FloorPlan.build(root, plan, EXP_Y, WALL_H, WALL_T, seed_v)
 	var cab := build_cab(root, CAB_FRONT, wc)
+	# The stairwell: standing anywhere in its cell counts as being on the stairs.
+	var stairs := {}
+	for r in plan.rooms:
+		if r.kind == "stairwell":
+			var sc := Vector2i(r.x, r.y)
+			stairs = {"zone_c": cell_center(sc, EXP_Y + 1.0), "zone_h": Vector3(2.6, 1.6, 2.6), "cell": sc}
+			Level.label(root, "STAIRS\nE: up / down", cell_center(sc, EXP_Y + 2.3), 40, Color(1.0, 0.85, 0.3))
+			break
 	# Ceiling lights get redder the deeper you go and flicker near midnight.
 	var lights: Array[OmniLight3D] = []
 	var col := light_color(f, 0.0)
@@ -338,4 +360,4 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 				root.add_child(o)
 				lights.append(o)
 	Level.label(root, "%s - FLOOR %d" % [String(sr.name).to_upper(), int(d.number)], Vector3(CELL * 0.5, EXP_Y + 2.9, 1.8), 56, col)
-	return {"root": root, "maze": plan, "cab": cab, "lights": lights, "cells": cells, "floor": f, "parts": parts}
+	return {"root": root, "maze": plan, "cab": cab, "stairs": stairs, "lights": lights, "cells": cells, "floor": f, "parts": parts}

@@ -502,7 +502,7 @@ static func _wall_between(a: int, b: int) -> bool:
 
 
 ## Furniture goes along the walls of each room, never in front of a doorway and never more
-## than 1.9 m out from the wall, so the line between cell centres (which specimens walk along)
+## than Props.MAX_REACH out from the wall, so the line between cell centres (which specimens walk along)
 ## and every spawn spot stays clear.
 static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dictionary, seed_v: int) -> int:
 	var rng := RandomNumberGenerator.new()
@@ -551,7 +551,7 @@ static func _furnish(root: Node3D, plan: Dictionary, y0: float, door_edges: Dict
 			var wallp := centre + Vector3(d.x, 0, d.y) * (ST / 2)
 			var inw := -Vector3(d.x, 0, d.y)
 			var along := Vector3(-inw.z, 0, inw.x)
-			placed += Props.place(root, item, wallp + inw * 0.2, along, inw, rng)
+			placed += Props.place(root, item, wallp + inw * Props.WALL_GAP, along, inw, rng)
 	return placed
 
 

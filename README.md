@@ -178,8 +178,15 @@ The mazes are gone. Every floor is now laid out like a real building.
 - **Signs** over every doorway name the room ("Morgue", "Food Court"), so the crew can call out where they are.
 - **Lights** match the building: cold white in the hospital, warm in the mall, pink in the park, and still redder on deeper floors and near midnight.
 - Walls along the same line are merged into one box, so a floor has far fewer nodes than the maze had.
-- The stairwell is placed and signed but doesn't take you anywhere yet (next build).
 - `--shot-floors` renders a few small screenshots of each building's first floor.
+
+## Stairwells (build 19)
+- Every floor has a stairwell (yellow STAIRS sign). Stand in it and press **E**: go one floor down, one floor up, or from the top floor climb to the roof (you come out by the roof elevator).
+- Only one floor exists at a time, so going to another floor takes everyone on this floor: they all have to be in the stairwell, and the button says how many are missing. Climbing to the roof doesn't need that (the floor stays open for whoever is still down there).
+- Anything standing in the stairwell, including what you carry, comes along, like in the elevator.
+- No specimens are placed within 12 m of the stairwell you arrive at.
+- Why stairs: they let you go deeper without going back to the roof first, and they still work while a Stalker has jammed the elevator doors.
+- Furniture now stays within 1.55 m of the walls (`Props.MAX_REACH`) and specimens appear within 0.75 m of a cell's centre (`SPAWN_JITTER`), so nothing spawns inside a bed. Beds and operating tables lie along the wall.
 
 ## Not in yet (next steps, in order)
 

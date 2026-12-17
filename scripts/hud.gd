@@ -106,7 +106,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE at the elevator panel or a zipline post\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE in the elevator, a stairwell or at a zipline post\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -455,7 +455,7 @@ func refresh_elevator() -> void:
 	for c in elevator_list.get_children():
 		elevator_list.remove_child(c)
 		c.queue_free()
-	if where != 1:
+	if where >= 0 and where != 1:
 		var site := Level.site_of_slot(where)
 		var pay: float = Level.SITES[site].pay
 		elevator_title.text = "ELEVATOR  ·  %s" % ("roof" if site == 0 else Level.SITES[site].name)
@@ -495,6 +495,28 @@ func refresh_elevator() -> void:
 		btn.tooltip_text = problem
 		btn.pressed.connect(func(): game.request_travel.rpc_id(1, -1))
 		elevator_list.add_child(btn)
+	elif game.in_stairwell(p.global_position):
+		elevator_title.text = "STAIRWELL  ·  floor %d" % int(Floors.LIST[game.active_floor].number)
+		for dir in [-1, 1]:
+			var target := Floors.stair_target(game.active_floor, dir)
+			if target == Floors.NO_FLOOR:
+				continue
+			var sbtn := Button.new()
+			sbtn.custom_minimum_size = Vector2(320, 44)
+			if target == Floors.ROOF:
+				sbtn.text = "Climb up to the roof"
+			else:
+				sbtn.text = "%s to floor %d" % ["Go down" if dir > 0 else "Go up", int(Floors.LIST[target].number)]
+			var problem := game.stairs_problem(p, dir)
+			sbtn.disabled = problem != ""
+			sbtn.tooltip_text = problem
+			sbtn.pressed.connect(func(): game.request_stairs.rpc_id(1, dir))
+			elevator_list.add_child(sbtn)
+		var note := Label.new()
+		note.text = "Changing floors takes everyone on this floor: they all need to be in the stairwell."
+		note.add_theme_font_size_override("font_size", 14)
+		note.modulate = Color(1, 1, 1, 0.7)
+		elevator_list.add_child(note)
 	if where >= 0:
 		var closed: bool = game.doors[where]
 		var dbtn := Button.new()
