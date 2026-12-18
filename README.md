@@ -348,3 +348,21 @@ The home roof is now a rooftop restaurant, and a new run begins at dinner instea
 - **Elevators** are rebuilt as one real-looking cab in `Floors.build_cab` (brushed steel, frame, call buttons, handrails, mirror, button panel). All four roofs use it. The coloured pads under the zipline posts are gone.
 - **More furniture:** a bar with stools, a lounge (sofas, armchairs, rug, coffee table, lamps), benches, umbrellas, a dessert trolley, a wine stand and a chalkboard menu.
 - `--shot-dinner` now also renders the elevator, furniture, table menu, broadcast and TV.
+
+## Real textures on walls, doors, ceilings and furniture (build 37)
+
+Six more photo-scanned Poly Haven textures (CC0), each cut down to a 512 px grey detail map and a
+256 px normal map so the game's own colours still tint them (about 400 KB in all):
+
+- **Walls:** the hospital and amusement park use smooth painted plaster, the office and mall keep the
+  grey plaster.
+- **Ceilings:** a real ceiling texture over every floor.
+- **Back rooms:** storage, boiler rooms, stockrooms and the loading dock have worn concrete floors.
+- **Doors and wooden furniture:** fine-grained wood.
+- **Shelves, lockers, cabinets, machines:** rusty painted metal, so the metal looks used and scratched.
+- **Seats, beds and curtains:** a woven fabric.
+
+If any of these files goes missing, the surface falls back to the old painted-in-code look.
+
+The selftest now counts waits in physics steps instead of wall-clock time, so a busy machine can't
+make a test fail by dropping frames.

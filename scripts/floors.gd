@@ -383,7 +383,7 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var H := h * CELL
 	# Floor slab (with room for the elevator cab to the west) and ceiling.
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc, true, Vector3.ZERO, 0.0, "tile")
-	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73))
+	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73), true, Vector3.ZERO, 0.0, "ceiling")
 	var parts := FloorPlan.build(root, plan, EXP_Y, WALL_H, WALL_T, seed_v)
 	var cab := build_cab(root, CAB_FRONT, wc)
 	# The stairwell: standing anywhere in its cell counts as being on the stairs.

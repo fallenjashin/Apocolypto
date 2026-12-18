@@ -14,7 +14,7 @@ const SIZE := 256
 ## Photo-scanned surfaces from Poly Haven (CC0, see Credits and assets/LICENSES.md). Each was
 ## shrunk to a 512 px grey detail map plus a normal map, so the game's own colours still tint
 ## them. kind: [file name in assets/textures, metres one copy covers, roughness, metallic].
-## Mostly floors and inside walls, the surfaces you look at most.
+## Floors, inside walls, ceilings, doors and furniture: the surfaces you look at most.
 const PHOTO := {
 	"plaster": ["grey_plaster", 2.0, 0.9, 0.0],
 	"floor_tile": ["interior_tiles", 1.9, 0.35, 0.0],
@@ -24,10 +24,19 @@ const PHOTO := {
 	"floor_metal": ["metal_plate", 1.0, 0.45, 0.5],
 	"asphalt": ["asphalt_02", 6.0, 0.95, 0.0],
 	"sidewalk": ["concrete_tiles", 3.7, 0.9, 0.0],
+	"floor_concrete": ["concrete_floor_worn_001", 3.0, 0.85, 0.0],
+	"plaster_clean": ["painted_plaster_wall", 2.0, 0.85, 0.0],
+	"ceiling": ["ceiling_interior", 2.0, 0.9, 0.0],
+	# Doors, furniture and fittings. Without their files they keep the painted-in-code look.
+	"wood": ["fine_grained_wood", 0.9, 0.62, 0.0],
+	"metal": ["rusty_painted_metal", 1.6, 0.55, 0.35],
+	"cloth": ["denim_fabric_03", 0.35, 0.95, 0.0],
 }
 ## If a photo file is ever missing, these kinds fall back to the painted-in-code look.
+## (wood, metal and cloth aren't listed: their own painted versions below take over.)
 const PHOTO_FALLBACK := {"plaster": "", "floor_tile": "tile", "floor_marble": "tile", "floor_wood": "wood",
-	"floor_carpet": "cloth", "floor_metal": "metal"}
+	"floor_carpet": "cloth", "floor_metal": "metal", "floor_concrete": "", "plaster_clean": "",
+	"ceiling": ""}
 const PHOTO_DIR := "res://assets/textures/"
 
 static var _tex := {}
@@ -425,10 +434,13 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 		var ph := photo(parts[0])
 		if not ph.is_empty():
 			var spec: Array = PHOTO[parts[0]]
-			m = _std(ph, true, float(spec[1]), c, float(spec[2]), float(spec[3]))
+			var pm := _std(ph, true, float(spec[1]), c, float(spec[2]), float(spec[3]))
+			if parts[0] == "cloth":
+				pm.cull_mode = BaseMaterial3D.CULL_DISABLED   # curtains and sheets are seen from both sides
+			m = pm
 			_mat[key] = m
 			return m
-		if PHOTO_FALLBACK.has(parts[0]):
+		if PHOTO_FALLBACK.has(parts[0]) and PHOTO_FALLBACK[parts[0]] != parts[0]:
 			m = surface(String(PHOTO_FALLBACK[parts[0]]), c)
 			_mat[key] = m
 			return m

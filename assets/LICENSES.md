@@ -22,6 +22,12 @@ was turned into a grey detail map so the game's own colours tint it.
 | textures/metal_plate_* | https://polyhaven.com/a/metal_plate | Rob Tuytel |
 | textures/asphalt_02_* | https://polyhaven.com/a/asphalt_02 | Rob Tuytel |
 | textures/concrete_tiles_* | https://polyhaven.com/a/concrete_tiles | Dimitrios Savva |
+| textures/concrete_floor_worn_001_* | https://polyhaven.com/a/concrete_floor_worn_001 | Dimitrios Savva, Rico Cilliers |
+| textures/painted_plaster_wall_* | https://polyhaven.com/a/painted_plaster_wall | Amal Kumar |
+| textures/ceiling_interior_* | https://polyhaven.com/a/ceiling_interior | Dimitrios Savva |
+| textures/fine_grained_wood_* | https://polyhaven.com/a/fine_grained_wood | Rob Tuytel |
+| textures/rusty_painted_metal_* | https://polyhaven.com/a/rusty_painted_metal | Amal Kumar |
+| textures/denim_fabric_03_* | https://polyhaven.com/a/denim_fabric_03 | colormass, Rico Cilliers |
 
 ## Poly Haven models (CC0 1.0, public domain)
 

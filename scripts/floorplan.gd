@@ -27,7 +27,8 @@ const SECOND_DOOR := 0.25       # chance a room gets a second doorway (makes loo
 ## What each kind of room is called, which sizes it comes in ("s" one cell, "m" two cells,
 ## "l" three or more), its floor, and the furniture placed along its walls.
 ## Room floors use the photo floor surfaces (Textures.PHOTO); props keep the plain kinds.
-const FLOOR_SURFACE := {"tile": "floor_tile", "wood": "floor_wood", "cloth": "floor_carpet", "metal": "floor_metal"}
+const FLOOR_SURFACE := {"tile": "floor_tile", "wood": "floor_wood", "cloth": "floor_carpet", "metal": "floor_metal",
+	"concrete": "floor_concrete"}
 
 const KINDS := {
 	# Everywhere
@@ -35,8 +36,8 @@ const KINDS := {
 	"restroom_w": {"label": "Women's Restroom", "sizes": ["s"], "floor": Color(0.84, 0.82, 0.86), "fk": "tile", "items": ["stall", "stall", "sink", "wet_sign"], "fill": 0.8},
 	"stairwell": {"label": "Stairwell", "sizes": ["s"], "floor": Color(0.45, 0.45, 0.47), "fk": "metal", "items": ["stairs", "pipes"], "fill": 1.0},
 	"janitor": {"label": "Janitor's Closet", "sizes": ["s"], "floor": Color(0.4, 0.42, 0.4), "fk": "tile", "items": ["shelf", "mop_sink", "crates", "wet_sign"], "fill": 0.7},
-	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "metal", "items": ["shelf", "crates", "shelf", "extinguisher"], "fill": 0.7},
-	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "barrel"], "fill": 0.8},
+	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "concrete", "items": ["shelf", "crates", "shelf", "extinguisher"], "fill": 0.7},
+	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "concrete", "items": ["boiler", "pipes", "barrel"], "fill": 0.8},
 	# Office tower (our building)
 	"office": {"label": "Office", "sizes": ["s"], "floor": Color(0.35, 0.38, 0.45), "fk": "cloth", "items": ["desk", "cabinet", "plant", "bookshelf"], "fill": 0.6},
 	"open_office": {"label": "Open Office", "sizes": ["m", "l"], "floor": Color(0.33, 0.36, 0.44), "fk": "cloth", "items": ["desk", "desk", "cabinet", "plant"], "fill": 0.7},
@@ -61,9 +62,9 @@ const KINDS := {
 	"toys": {"label": "Toy Store", "sizes": ["s", "m", "l"], "floor": Color(0.55, 0.75, 0.9), "fk": "tile", "items": ["toy_shelf", "toy_shelf", "counter"], "fill": 0.7},
 	"food_court": {"label": "Food Court", "sizes": ["l"], "floor": Color(0.86, 0.82, 0.74), "fk": "tile", "items": ["food_stall", "cafe_table", "cafe_table", "food_stall"], "fill": 0.8},
 	"cafe": {"label": "Cafe", "sizes": ["s", "m"], "floor": Color(0.55, 0.4, 0.3), "fk": "wood", "items": ["kitchen", "cafe_table", "counter"], "fill": 0.7},
-	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
+	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "concrete", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
 	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker", "extinguisher"], "fill": 0.7},
-	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "barrel", "crates", "shelf"], "fill": 0.7},
+	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "concrete", "items": ["crates", "pallet", "barrel", "crates", "shelf"], "fill": 0.7},
 	"department": {"label": "Department Store", "sizes": ["l"], "floor": Color(0.86, 0.84, 0.8), "fk": "tile", "items": ["rack", "display", "rack", "mirror", "counter", "shoe_wall"], "fill": 0.8},
 	"jewelry": {"label": "Jewelry Store", "sizes": ["m"], "floor": Color(0.25, 0.2, 0.22), "fk": "cloth", "items": ["display", "counter", "mirror", "display"], "fill": 0.7},
 	"books": {"label": "Bookstore", "sizes": ["m", "l"], "floor": Color(0.5, 0.36, 0.26), "fk": "wood", "items": ["bookshelf", "bookshelf", "bench", "bookshelf", "counter"], "fill": 0.8},
@@ -87,7 +88,7 @@ const SITE_ROOMS := [
 	{"name": "Office tower", "light": Color(1.0, 0.95, 0.88), "wall": Color(0.62, 0.6, 0.57), "hall": Color(0.36, 0.36, 0.4),
 		"must": ["restroom_m", "restroom_w", "stairwell", "janitor"], "deep": ["boiler", "server_room"],
 		"pool": ["office", "office", "office", "open_office", "open_office", "conference", "break_room", "copy_room", "storage"]},
-	{"name": "Hospital", "light": Color(0.9, 0.97, 1.0), "wall": Color(0.86, 0.9, 0.88), "hall": Color(0.62, 0.7, 0.7),
+	{"name": "Hospital", "light": Color(0.9, 0.97, 1.0), "wall": Color(0.86, 0.9, 0.88), "hall": Color(0.62, 0.7, 0.7), "wall_tex": "plaster_clean",
 		"must": ["restroom_m", "restroom_w", "stairwell", "supply", "nurses"], "deep": ["boiler", "morgue"],
 		"pool": ["patient_room", "patient_room", "patient_room", "ward", "ward", "operating", "pharmacy", "waiting", "lab"]},
 	{"name": "Mall", "light": Color(1.0, 0.93, 0.8), "wall": Color(0.88, 0.84, 0.78), "hall": Color(0.78, 0.74, 0.68), "hall_floor": "floor_marble",
@@ -96,7 +97,7 @@ const SITE_ROOMS := [
 		"front_must": ["food_court", "department"],
 		"front_pool": ["clothing", "clothing", "electronics", "shoes", "toys", "cafe", "jewelry", "books", "shoes", "department"],
 		"back_pool": ["stockroom", "stockroom", "storage"]},
-	{"name": "Amusement park", "light": Color(1.0, 0.8, 0.9), "wall": Color(0.95, 0.8, 0.55), "hall": Color(0.5, 0.3, 0.55),
+	{"name": "Amusement park", "light": Color(1.0, 0.8, 0.9), "wall": Color(0.95, 0.8, 0.55), "hall": Color(0.5, 0.3, 0.55), "wall_tex": "plaster_clean",
 		"must": ["restroom_m", "restroom_w", "stairwell", "lockers", "first_aid"], "deep": ["boiler", "control_room"],
 		"pool": ["arcade", "arcade", "gift_shop", "snack_bar", "costumes", "control_room", "funhouse", "funhouse"],
 		"ride_pool": ["funhouse", "haunted_house", "bumper_cars"],
@@ -723,6 +724,7 @@ static func count_kind(plan: Dictionary, kind: String) -> int:
 static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall_t: float, seed_v: int) -> Dictionary:
 	var sr: Dictionary = SITE_ROOMS[clampi(int(plan.site), 0, SITE_ROOMS.size() - 1)]
 	var wc: Color = sr.wall
+	var wk := String(sr.get("wall_tex", "plaster"))   # each site's own wall plaster
 	var w: int = plan.w
 	var h: int = plan.h
 	var sw := w * SUB
@@ -780,7 +782,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				k += 1
 			var z0 := start * ST
 			var z1 := k * ST
-			Level.box(root, Vector3(line * ST, cy, (z0 + z1) / 2), Vector3(wall_t, wall_h, z1 - z0 + wall_t), wc, true, Vector3.ZERO, 0.0, "plaster")
+			Level.box(root, Vector3(line * ST, cy, (z0 + z1) / 2), Vector3(wall_t, wall_h, z1 - z0 + wall_t), wc, true, Vector3.ZERO, 0.0, wk)
 			walls += 1
 	for line in horz:
 		var run: PackedByteArray = horz[line]
@@ -794,7 +796,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				k += 1
 			var x0 := start * ST
 			var x1 := k * ST
-			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc, true, Vector3.ZERO, 0.0, "plaster")
+			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc, true, Vector3.ZERO, 0.0, wk)
 			walls += 1
 	walls += _build_storefronts(root, plan, fronts, y0, wall_h, wall_t, wc)
 	# Solid filler (the thick outer wall behind hallways), merged along rows.
@@ -807,7 +809,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var start := k
 			while k < sw and region_at(plan, k, sy) == SOLID:
 				k += 1
-			Level.box(root, Vector3((start + k) * ST / 2, cy, (sy + 0.5) * ST), Vector3((k - start) * ST, wall_h, ST), wc.darkened(0.1), true, Vector3.ZERO, 0.0, "plaster")
+			Level.box(root, Vector3((start + k) * ST / 2, cy, (sy + 0.5) * ST), Vector3((k - start) * ST, wall_h, ST), wc.darkened(0.1), true, Vector3.ZERO, 0.0, wk)
 			walls += 1
 	# Doorways: a jamb either side of the gap and a header above it.
 	var span := 2 * ST
@@ -822,10 +824,10 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var along: float = mid + float(sgn) * (DOOR_W / 2 + jamb / 2)
 			var pos := Vector3(ln, cy, along) if dl.vertical else Vector3(along, cy, ln)
 			var size := Vector3(wall_t, wall_h, jamb + wall_t) if dl.vertical else Vector3(jamb + wall_t, wall_h, wall_t)
-			Level.box(root, pos, size, wc, true, Vector3.ZERO, 0.0, "plaster")
+			Level.box(root, pos, size, wc, true, Vector3.ZERO, 0.0, wk)
 		var hh := wall_h - DOOR_H
 		var hp := Vector3(ln, y0 + DOOR_H + hh / 2, mid) if dl.vertical else Vector3(mid, y0 + DOOR_H + hh / 2, ln)
-		Level.box(root, hp, Vector3(wall_t, hh, DOOR_W) if dl.vertical else Vector3(DOOR_W, hh, wall_t), wc.darkened(0.08), true, Vector3.ZERO, 0.0, "plaster")
+		Level.box(root, hp, Vector3(wall_t, hh, DOOR_W) if dl.vertical else Vector3(DOOR_W, hh, wall_t), wc.darkened(0.08), true, Vector3.ZERO, 0.0, wk)
 		# A sign over the doorway, on the hallway side.
 		var c: Vector2i = dd[0]
 		var d: Vector2i = dd[1]
