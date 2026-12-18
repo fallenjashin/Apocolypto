@@ -21,14 +21,14 @@ const BRIGHT := [Color(0.9, 0.25, 0.25), Color(0.25, 0.6, 0.95), Color(0.95, 0.8
 	Color(0.85, 0.4, 0.85), Color(1.0, 0.55, 0.2), Color(0.2, 0.85, 0.8)]
 
 const ITEMS := {
-	"desk": [[0, 0.74, 0.4, 1.4, 0.05, 0.7, LIGHT_WOOD, "wood", true], [-0.66, 0.37, 0.4, 0.05, 0.72, 0.66, LIGHT_WOOD, "wood", false],
-		[0.66, 0.37, 0.4, 0.05, 0.72, 0.66, LIGHT_WOOD, "wood", false], [0, 1.0, 0.2, 0.55, 0.34, 0.04, DARK, "", false, 0.0],
-		[0, 1.0, 0.225, 0.5, 0.28, 0.01, SCREEN, "", false, 0.6], [0, 0.45, 1.05, 0.5, 0.9, 0.5, Color(0.2, 0.22, 0.3), "cloth", false]],
+	"desk": [[0, 0.69, 0.43, 1.8, 0.05, 0.85, LIGHT_WOOD, "wood", true], [-0.86, 0.35, 0.43, 0.05, 0.68, 0.8, LIGHT_WOOD, "wood", false],
+		[0.86, 0.35, 0.43, 0.05, 0.68, 0.8, LIGHT_WOOD, "wood", false], [0, 0.89, 0.2, 0.55, 0.34, 0.04, DARK, "", false, 0.0],
+		[0, 0.89, 0.225, 0.5, 0.28, 0.01, SCREEN, "", false, 0.6], [0, 0.45, 1.05, 0.5, 0.9, 0.5, Color(0.2, 0.22, 0.3), "cloth", false]],
 	"cabinet": [[0, 0.65, 0.3, 0.8, 1.3, 0.55, GREY, "metal", true]],
-	"bookshelf": [[0, 1.0, 0.2, 1.3, 2.0, 0.35, WOOD, "wood", true], [0, 1.4, 0.25, 1.2, 0.25, 0.28, null, "paint", false],
+	"bookshelf": [[0, 1.03, 0.29, 1.37, 2.06, 0.58, WOOD, "wood", true], [0, 1.4, 0.25, 1.2, 0.25, 0.28, null, "paint", false],
 		[0, 0.8, 0.25, 1.2, 0.25, 0.28, null, "paint", false]],
 	"plant": [[0, 0.25, 0.35, 0.4, 0.5, 0.4, Color(0.6, 0.35, 0.25), "paint", true], [0, 0.85, 0.35, 0.7, 0.8, 0.7, Color(0.25, 0.55, 0.25), "leaf", false]],
-	"meeting_table": [[0, 0.74, 0.55, 1.4, 0.06, 1.0, WOOD, "wood", true], [0, 0.37, 0.55, 0.2, 0.72, 0.2, DARK, "metal", false],
+	"meeting_table": [[0, 0.68, 0.56, 1.8, 0.06, 1.11, WOOD, "wood", true], [0, 0.37, 0.55, 0.2, 0.72, 0.2, DARK, "metal", false],
 		[-0.4, 0.45, 1.4, 0.45, 0.9, 0.45, Color(0.15, 0.15, 0.18), "cloth", false], [0.4, 0.45, 1.4, 0.45, 0.9, 0.45, Color(0.15, 0.15, 0.18), "cloth", false]],
 	"whiteboard": [[0, 1.5, 0.03, 1.4, 1.0, 0.04, WHITE, "paint", false], [0, 0.98, 0.08, 1.3, 0.04, 0.1, GREY, "metal", false]],
 	"kitchen": [[0, 0.45, 0.32, 1.4, 0.9, 0.6, WHITE, "paint", true], [0, 0.92, 0.32, 1.42, 0.05, 0.62, Color(0.3, 0.3, 0.32), "rock", false],
@@ -36,7 +36,7 @@ const ITEMS := {
 	"vending": [[0, 0.95, 0.42, 0.95, 1.9, 0.8, Color(0.75, 0.15, 0.15), "paint", true], [-0.1, 1.15, 0.83, 0.6, 1.2, 0.02, Color(0.6, 0.85, 1.0), "", false, 0.5]],
 	"cafe_table": [[0, 0.74, 0.8, 0.9, 0.05, 0.9, WHITE, "paint", true], [0, 0.37, 0.8, 0.1, 0.72, 0.1, STEEL, "steel", false],
 		[-0.6, 0.45, 0.9, 0.4, 0.05, 0.4, null, "paint", false], [0.6, 0.45, 0.9, 0.4, 0.05, 0.4, null, "paint", false]],
-	"sofa": [[0, 0.25, 0.45, 1.4, 0.5, 0.8, Color(0.3, 0.4, 0.55), "cloth", true], [0, 0.65, 0.12, 1.4, 0.6, 0.22, Color(0.3, 0.4, 0.55), "cloth", false]],
+	"sofa": [[0, 0.25, 0.41, 1.8, 0.5, 0.82, Color(0.3, 0.4, 0.55), "cloth", true], [0, 0.6, 0.11, 1.8, 0.5, 0.22, Color(0.3, 0.4, 0.55), "cloth", false]],
 	"copier": [[0, 0.5, 0.4, 0.9, 1.0, 0.7, Color(0.85, 0.85, 0.82), "paint", true], [0, 1.03, 0.4, 0.7, 0.05, 0.5, DARK, "", false]],
 	"server": [[0, 1.0, 0.45, 0.7, 2.0, 0.9, DARK, "metal", true], [0, 1.1, 0.91, 0.55, 1.6, 0.02, Color(0.2, 1.0, 0.4), "", false, 0.7]],
 	"breaker": [[0, 1.4, 0.08, 0.8, 1.1, 0.16, GREY, "metal", false], [0.25, 1.75, 0.17, 0.12, 0.12, 0.02, Color(1.0, 0.3, 0.2), "", false, 1.5]],
@@ -45,7 +45,7 @@ const ITEMS := {
 	"sink": [[0, 0.85, 0.3, 1.4, 0.1, 0.6, WHITE, "tile", true], [0, 0.4, 0.3, 1.3, 0.8, 0.5, LIGHT_WOOD, "wood", false],
 		[0, 1.6, 0.02, 1.2, 0.8, 0.02, Color(0.8, 0.9, 0.97), "glass", false]],
 	"mop_sink": [[0, 0.35, 0.35, 0.8, 0.7, 0.6, WHITE, "tile", true], [0.5, 0.6, 0.4, 0.3, 1.2, 0.3, Color(0.9, 0.75, 0.2), "paint", false]],
-	"shelf": [[0, 0.9, 0.3, 1.3, 1.8, 0.5, GREY, "metal", true], [0, 1.25, 0.32, 1.2, 0.25, 0.42, null, "paint", false],
+	"shelf": [[0, 1.07, 0.25, 1.1, 2.14, 0.5, GREY, "metal", true], [0, 1.25, 0.32, 1.2, 0.25, 0.42, null, "paint", false],
 		[0, 0.6, 0.32, 1.2, 0.25, 0.42, null, "paint", false]],
 	"crates": [[0, 0.4, 0.45, 0.8, 0.8, 0.8, WOOD, "wood", true], [0.25, 1.0, 0.4, 0.5, 0.4, 0.5, LIGHT_WOOD, "wood", false]],
 	"pallet": [[0, 0.08, 0.7, 1.3, 0.15, 1.2, LIGHT_WOOD, "wood", true], [0, 0.55, 0.7, 1.1, 0.8, 1.0, Color(0.7, 0.6, 0.45), "paint", false]],
@@ -64,7 +64,7 @@ const ITEMS := {
 	"op_table": [[0, 0.85, 0.7, 1.9, 0.12, 0.7, STEEL, "steel", true], [0, 0.42, 0.7, 0.3, 0.8, 0.3, STEEL, "steel", false],
 		[0, 2.5, 0.7, 0.7, 0.1, 0.7, Color(1.0, 1.0, 0.9), "", false, 1.5]],
 	"cart": [[0, 0.5, 0.4, 0.9, 0.9, 0.55, STEEL, "steel", true], [0, 0.95, 0.4, 0.5, 0.15, 0.4, Color(0.3, 0.55, 0.85), "paint", false]],
-	"bench": [[0, 0.45, 0.35, 1.4, 0.08, 0.45, WOOD, "wood", true], [0, 0.22, 0.35, 1.3, 0.44, 0.06, DARK, "metal", false]],
+	"bench": [[0, 0.24, 0.25, 1.16, 0.48, 0.5, WOOD, "wood", true], [0, 0.22, 0.35, 1.3, 0.44, 0.06, DARK, "metal", false]],
 	"lab_bench": [[0, 0.9, 0.4, 1.4, 0.06, 0.75, WHITE, "tile", true], [0, 0.45, 0.4, 1.35, 0.88, 0.7, Color(0.4, 0.5, 0.6), "paint", false],
 		[-0.4, 1.1, 0.4, 0.15, 0.3, 0.15, Color(0.5, 1.0, 0.7), "glass", false, 0.4]],
 	"drawers": [[0, 1.0, 0.4, 1.4, 2.0, 0.75, STEEL, "steel", true], [0, 1.0, 0.78, 1.3, 0.02, 0.02, DARK, "", false]],
@@ -97,7 +97,9 @@ const ITEMS := {
 
 
 ## Real-size models (metres, origin at the base) shown in place of some items' boxes.
-## item: [file under assets/models/, how far out from the wall point, part indexes it replaces]
+## item: [file under assets/models/, how far out from the wall point, part indexes it replaces, scale]
+## The solid box parts are sized to match each model, so what you bump into is what you see.
+## An optional fifth entry adds more models around it: [[item, along, out, turn]] (chairs at a desk).
 const MODEL_DIR := "res://assets/models/"
 const MODELS := {
 	"chair": ["plastic_monobloc_chair_01/plastic_monobloc_chair_01_1k.gltf", 0.4, [0]],
@@ -105,6 +107,12 @@ const MODELS := {
 	"barrel": ["Barrel_01/Barrel_01_1k.gltf", 0.35, [0]],
 	"extinguisher": ["korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.gltf", 0.2, [0]],
 	"medkit": ["medical_box/medical_box_1k.gltf", 0.35, [0]],
+	"desk": ["metal_office_desk/metal_office_desk_1k.gltf", 0.43, [0, 1, 2, 5], 0.9, [["chair", 0.1, 1.05, PI + 0.3]]],
+	"bookshelf": ["wooden_bookshelf_worn/wooden_bookshelf_worn_1k.gltf", 0.29, [0, 1, 2]],
+	"shelf": ["steel_frame_shelves_01/steel_frame_shelves_01_1k.gltf", 0.25, [0, 1, 2], 0.1],   # this file is in decimetres
+	"sofa": ["sofa_02/sofa_02_1k.gltf", 0.41, [0, 1]],
+	"bench": ["painted_wooden_bench/painted_wooden_bench_1k.gltf", 0.25, [0, 1]],
+	"meeting_table": ["dining_table/dining_table_1k.gltf", 0.56, [0, 1, 2, 3], 0.8, [["chair", -0.45, 1.35, PI], ["chair", 0.45, 1.35, PI - 0.2]]],
 }
 
 static var _scenes := {}
@@ -150,7 +158,21 @@ static func place(root: Node3D, item: String, wallp: Vector3, _along: Vector3, i
 		model.name = "Model_" + item
 		model.position = wallp + inw * float(MODELS[item][1])   # same local frame as Level.box
 		root.add_child(model)
-		model.rotation.y = yaw + rng.randf_range(-0.15, 0.15)   # not lined up perfectly, like real things
+		var jit := 0.15 if (MODELS[item][2] as Array).size() == 1 else 0.03   # big furniture stays square to the wall
+		model.rotation.y = yaw + rng.randf_range(-jit, jit)   # not lined up perfectly, like real things
+		if MODELS[item].size() > 3:
+			model.scale *= float(MODELS[item][3])
+		if MODELS[item].size() > 4:
+			for ex in MODELS[item][4]:
+				var ex_scene := model_scene(String(ex[0]))
+				if ex_scene == null:
+					continue
+				var em := ex_scene.instantiate() as Node3D
+				em.name = "Model_%s_%s" % [item, ex[0]]
+				em.position = wallp + along * float(ex[1]) + inw * float(ex[2])
+				root.add_child(em)
+				em.rotation.y = yaw + float(ex[3]) + rng.randf_range(-0.2, 0.2)
+				n += 1
 		replaced = MODELS[item][2]
 		n += 1
 	for k in ITEMS[item].size():

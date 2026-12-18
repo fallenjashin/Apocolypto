@@ -304,6 +304,9 @@ Each building now sounds like itself, through `scripts/ambience.gd` (`Ambience`)
 - **Cut the breaker and the building goes quiet**: the hum and the machines stop and a low rumble is left (the water keeps running), so you can hear when the power is off. They come back with the lights.
 - **Now and then a pipe knocks or a vent gusts** somewhere in the walls, 12 to 22 m away.
 
+## Real furniture (build 35)
+Six more CC0 models from Poly Haven replace the boxes for the most common furniture: metal office desks with a chair, worn wooden bookshelves, steel storage shelves, sofas, benches and conference tables with chairs. The solid collision boxes were resized to each model, so what you bump into is what you see. Textures are shrunk to 256 px (1.3 MB for all six). `--shot-props` saves a close-up of each modelled item.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

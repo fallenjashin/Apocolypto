@@ -34,6 +34,12 @@ Downloaded as glTF at 1k, textures then shrunk to 256 px. Real size, in metres.
 | models/medical_box | https://polyhaven.com/a/medical_box | Ulan Cabanilla |
 | models/plastic_monobloc_chair_01 | https://polyhaven.com/a/plastic_monobloc_chair_01 | Kuutti Siitonen |
 | models/korean_fire_extinguisher_01 | https://polyhaven.com/a/korean_fire_extinguisher_01 | UM JOORIN |
+| models/metal_office_desk | https://polyhaven.com/a/metal_office_desk | Ulan Cabanilla |
+| models/steel_frame_shelves_01 | https://polyhaven.com/a/steel_frame_shelves_01 | James Ray Cock |
+| models/wooden_bookshelf_worn | https://polyhaven.com/a/wooden_bookshelf_worn | Ulan Cabanilla |
+| models/sofa_02 | https://polyhaven.com/a/sofa_02 | Kirill Sannikov |
+| models/painted_wooden_bench | https://polyhaven.com/a/painted_wooden_bench | Kirill Sannikov |
+| models/dining_table | https://polyhaven.com/a/dining_table | Aron Łyczek |
 
 ## OpenGameArt sounds (CC0 1.0, public domain)
 

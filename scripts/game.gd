@@ -137,7 +137,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors", "--shot-monsters"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors", "--shot-monsters", "--shot-props"]:
 		if a in args:
 			test_mode = a
 	if test_mode == "":
@@ -151,6 +151,7 @@ func _ready() -> void:
 		"--shot-dinner": _shot_dinner()
 		"--shot-floors": _shot_floors()
 		"--shot-monsters": _shot_monsters()
+		"--shot-props": _shot_props()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -3890,6 +3891,46 @@ func _shot_monsters() -> void:
 		get_viewport().get_texture().get_image().save_png("%s/monster_%s.png" % [dir, n])
 		s.free()
 		i += 1
+	get_tree().quit(0)
+
+
+## Close-ups of the furniture that has a real model, each standing in a hallway with its box
+## collision drawn as a wire frame: SHOT_DIR=... godot --path . -- --shot-props
+func _shot_props() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	var f: int = Floors.site_floors(0)[0]
+	_build_floor(f, 4242 + f)
+	for sp in specimens():
+		sp.free()
+	for c in carts():
+		c.free()
+	var at := Floors.cell_center(Vector2i(0, 1))
+	p.global_position = at + Vector3(0, 0.05, 0)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI
+	p.head.rotation.x = -0.3
+	hud.visible = false
+	await _wait(0.2)
+	var rng := RandomNumberGenerator.new()
+	for item in Props.MODELS:
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var holder := Node3D.new()
+		floor_info.root.add_child(holder)
+		var wallp := p.global_position + fwd * 3.4
+		wallp.y = Floors.EXP_Y
+		var side := Vector3(fwd.z, 0, -fwd.x)
+		Props.place(holder, item, wallp + side * 0.6, side, -fwd.rotated(Vector3.UP, 0.5), rng)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/prop_%s.png" % [dir, item])
+		holder.free()
 	get_tree().quit(0)
 
 
