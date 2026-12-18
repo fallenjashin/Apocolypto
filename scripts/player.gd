@@ -36,6 +36,13 @@ var recharge_t := 0.0
 var grabbing := ""
 var knock := Vector3.ZERO   # a shove from a specimen; fades out quickly
 var torch_on := false       # synced: the owner switches it, the host keeps its own battery count
+## Footsteps: every peer hears everyone's, worked out from how far they moved, so no messages.
+## Sprinting is louder and carries further (a Burrower hears the same thing: see Specimen.LOUD_SPEED).
+const STRIDE := 2.1             # metres between footstep sounds walking...
+const STRIDE_SPRINT := 2.7      # ...and sprinting
+var _step_from := Vector3.INF
+var _step_dist := 0.0
+var _snd_torch := false
 var torch := TORCH_SECONDS  # battery, seconds of beam left (the owner's copy, for the HUD)
 var beam: SpotLight3D
 
@@ -154,9 +161,10 @@ func toggle_torch() -> void:
 		torch_on = true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var alive := not game.is_dead(peer_id)
 	beam.visible = torch_on and alive
+	_sounds(delta, alive)
 	if not is_multiplayer_authority():
 		body_mesh.visible = alive
 		visor.visible = alive
@@ -345,3 +353,26 @@ func look_target(reach: float, carts_too := true) -> Specimen:
 			best_ang = ang
 			best = s
 	return best
+
+
+func _sounds(delta: float, alive: bool) -> void:
+	if torch_on != _snd_torch:
+		_snd_torch = torch_on
+		Sfx.play_at(self, "torch", head.global_position, 2.0, -4.0, 1.0 if torch_on else 0.85)
+	var here := global_position
+	if _step_from == Vector3.INF or not alive or delta <= 0.0:
+		_step_from = here
+		return
+	var flat := Vector2(here.x - _step_from.x, here.z - _step_from.z).length()
+	var rise := absf(here.y - _step_from.y)
+	_step_from = here
+	var speed := flat / delta
+	if speed < 1.0 or speed > 12.0 or rise > flat + 0.05 or game.sitting:
+		return   # standing still, on a zipline or stairs-teleport, falling, or seated
+	_step_dist += flat
+	var loud := speed > Specimen.LOUD_SPEED
+	if _step_dist >= (STRIDE_SPRINT if loud else STRIDE):
+		_step_dist = 0.0
+		var mine := is_multiplayer_authority()
+		var db := (2.0 if loud else -4.0) - (3.0 if mine else 0.0)
+		Sfx.play_at(self, "step", here + Vector3(0, 0.1, 0), 6.0 if loud else 3.0, db)

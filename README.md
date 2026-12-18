@@ -277,12 +277,19 @@ The mazes are gone. Every floor is now laid out like a real building.
 - `Props.MODELS` says which furniture item each one replaces. The model is shown instead of that item's boxes; solid boxes stay as invisible collision, so movement and pathing are unchanged. If a model file is missing, the old boxes show.
 - Each is on the Credits screen and in `assets/LICENSES.md`.
 
+## Real sounds (build 32)
+40 short CC0 clips from OpenGameArt in `assets/sounds/` (244 KB, mono OGG), played through `scripts/sfx.gd` (`Sfx`). Every computer plays its own copy from things it already knows (a door's state, a monster's mood, how far someone moved), so sounds add almost no network traffic. Every clip is on the credits screen.
+- **Footsteps** for every player. Sprinting is louder and carries further, which is also what a Burrower hears.
+- **Doors** open, shut and get smashed in; the **breaker** clunks; the **flashlight** clicks; **carts** rattle while pushed and clank when something is strapped on.
+- **Each monster has a voice**: Skitters chitter, Brutes grunt and roar when provoked, Glimmers chirp and whoosh when they blink, Stalkers breathe and snarl while hunting, Bloaters burble, a hidden Copycat is silent until it springs, a Burrower rumbles under the floor, and a live Sparker buzzes until the power is cut.
+- Hits sound like what hit you (a shock, a bite, a thump), at most every 0.4 s.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
 2. Proximity voice chat.
 3. The infestation climbing the floors, and the rooftop last stand.
-4. More real art: models for the monsters and props, and real sounds.
+4. More real art: models for the monsters and props, and music.
 
 ## Textures (build 15)
 Everything is still built in code: no image files. `scripts/textures.gd` (`Textures`) generates tileable noise textures at startup (about 0.75 s) for asphalt, sidewalk slabs, gravel roofs, tile floors, car paint/glass/tyres, rusty metal and the cracked glowing rock.

@@ -162,6 +162,12 @@ var riding: Specimen = null        # server: the cart this specimen is strapped 
 var riders: Array[Specimen] = []   # server, carts only: what is strapped on
 var load_kg := 0.0                 # synced, carts only: the weight strapped on
 var load_n := 0                    # synced, carts only: how many are strapped on
+# Sounds (every peer works these out from synced state; see _sounds)
+var _snd_mood := -1
+var _snd_stunned := false
+var _snd_load := 0
+var _snd_t := 0.0
+var _snd_pos := Vector3.ZERO
 
 
 func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
@@ -327,6 +333,7 @@ func _physics_process(delta: float) -> void:
 		yaw = lerp_angle(yaw, net_yaw, k)
 	pivot.rotation.y = yaw
 	_update_visual()
+	_sounds(delta)
 
 
 func is_stunned() -> bool:
@@ -993,3 +1000,66 @@ func _update_visual() -> void:
 		tag.text = "%s  [%s]\n%s" % [spec.label, TEMPERS[spec.temper].name, status]
 	else:
 		tag.text = "%s  $%d  [%s]\n%s" % [spec.label, spec.value, TEMPERS[spec.temper].name, status]
+
+
+## Every peer: noises that follow from state everyone already has. Idle voices now and then,
+## a roar when it turns on you, a yelp when it's stunned, digging under the floor, the buzz of a
+## live Sparker, and a cart's rattle and the clank of a strap.
+func _sounds(delta: float) -> void:
+	var here := global_position
+	var moved := Vector2(here.x - _snd_pos.x, here.z - _snd_pos.z).length() / maxf(delta, 0.001)
+	_snd_pos = here
+	if _snd_mood == -1:   # first frame: remember the state, don't play anything for it
+		_snd_mood = mood
+		_snd_stunned = is_stunned()
+		_snd_load = load_n
+		_snd_t = randf_range(1.0, 5.0)
+		return
+	_snd_t -= delta
+	if is_cart:
+		if load_n > _snd_load:
+			Sfx.play_at(self, "cart_strap", here, 4.0)
+		_snd_load = load_n
+		if moved > 0.8 and moved < 20.0 and _snd_t <= 0.0:
+			Sfx.play_at(self, "cart_rattle", here, 3.0, -6.0, clampf(0.8 + moved * 0.08, 0.8, 1.3))
+			_snd_t = 0.42
+		return
+	var v: Dictionary = Sfx.VOICES.get(species, {})
+	if v.is_empty():
+		return
+	var stunned := is_stunned()
+	if stunned and not _snd_stunned:
+		Sfx.play_at(self, String(v.hurt), here, float(v.unit))
+	elif _snd_mood == 7 and mood != 7:
+		Sfx.play_at(self, "burrow_erupt", here, 6.0)
+		Sfx.play_at(self, "burrower_idle", here, 5.0, -2.0)
+	elif (_snd_mood == 5 or _snd_mood == 6) and mood != 5 and mood != 6:
+		Sfx.play_at(self, "copycat_reveal", here, 4.0)
+	elif mood == 1 and _snd_mood != 1 and String(v.angry) != "":
+		Sfx.play_at(self, String(v.angry), here, 7.0)
+		_snd_t = randf_range(2.0, 4.0)
+	_snd_mood = mood
+	_snd_stunned = stunned
+	if _snd_t > 0.0:
+		return
+	if mood == 7:   # under the floor: rumbles as it digs, more often when it's moving fast
+		Sfx.play_at(self, "burrow_dig", here, 4.0, -3.0, 0.8)
+		_snd_t = 0.7 if moved > 2.0 else randf_range(2.0, 4.0)
+		return
+	if mood == 5 or mood == 6 or stunned or fuse_t > 0.0:
+		_snd_t = 1.0   # a hidden Copycat is silent; a stunned one is out cold
+		return
+	if species == "sparker":
+		if mood == 4:   # live: buzzes non-stop, which is your warning to find the breaker
+			Sfx.play_at(self, "spark_buzz", here, 3.0, -4.0)
+			_snd_t = 0.95
+		else:
+			_snd_t = 1.0
+		return
+	var every: Array = v.every
+	var snd := String(v.idle)
+	if mood == 1 and String(v.angry) != "":
+		snd = String(v.angry)   # a hunting Stalker or an angry Brute keeps snarling
+		every = [2.5, 4.5]
+	Sfx.play_at(self, snd, here, float(v.unit), -3.0)
+	_snd_t = randf_range(float(every[0]), float(every[1]))

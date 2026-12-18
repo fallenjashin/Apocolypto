@@ -34,3 +34,21 @@ Downloaded as glTF at 1k, textures then shrunk to 256 px. Real size, in metres.
 | models/medical_box | https://polyhaven.com/a/medical_box | Ulan Cabanilla |
 | models/plastic_monobloc_chair_01 | https://polyhaven.com/a/plastic_monobloc_chair_01 | Kuutti Siitonen |
 | models/korean_fire_extinguisher_01 | https://polyhaven.com/a/korean_fire_extinguisher_01 | UM JOORIN |
+
+## OpenGameArt sounds (CC0 1.0, public domain)
+
+Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). Converted to mono 22 kHz Ogg Vorbis, silence trimmed, peak-normalized; two were shortened (gas_hiss to 1.6 s, spark_zap to 0.7 s).
+
+| Files in sounds/ | Asset page | Author |
+|---|---|---|
+| step_1-4 | https://opengameart.org/content/footsteps-0 | GboxMikeFozzy |
+| skitter_1, skitter_hurt, brute_1, brute_2, brute_roar, glimmer_1, stalker_breath, stalker_1, stalker_2, bloater_1, bloater_2, copycat_reveal, copycat_1, burrower_1, monster_hurt | https://opengameart.org/content/80-cc0-creature-sfx | rubberduck |
+| skitter_2, glimmer_blink, stalker_hunt, bloater_pop, copycat_bite | https://opengameart.org/content/80-cc0-creture-sfx-2 | rubberduck |
+| door_open, door_close, torch_click, explosion | https://opengameart.org/content/100-cc0-sfx | rubberduck |
+| door_smash, cart_strap | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | rubberduck |
+| gas_hiss | https://opengameart.org/content/100-cc0-sfx-2 | rubberduck |
+| burrow_dig_1, burrow_dig_2, burrow_erupt, player_hit | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | rubberduck |
+| breaker_on, breaker_off | https://opengameart.org/content/sfx-circuit-breaker | CleytonKauffman |
+| spark_buzz | https://opengameart.org/content/electric-buzz | themightyglider |
+| spark_zap | https://opengameart.org/content/electricity-game-sound-pack | faxcorp |
+| cart_rattle | https://opengameart.org/content/mechanical-sounds | BMacZero |

@@ -102,6 +102,10 @@ var tv_table := -1         # which dinner table the military TV (alien list and 
 var test_failures := 0
 
 
+func _exit_tree() -> void:
+	Sfx.clear()   # let go of the loaded sounds so quitting leaves nothing behind
+
+
 func _ready() -> void:
 	_setup_input()
 	Level.build(self)
@@ -731,6 +735,7 @@ func _apply_room_door(i: int, closed: bool) -> void:
 	room_doors[i] = 1 if closed else 0
 	room_bash.erase(i)
 	var info: Dictionary = floor_info.parts.doors[i]
+	Sfx.play_at(self, "door_close" if closed else "door_open", info.centre + Vector3(0, 1.0, 0), 4.0)
 	FloorPlan.set_door(info, closed)
 	var dd: Array = floor_info.maze.doors[i]
 	var key := Floors.edge_id(floor_info.maze, dd[0], dd[1])
@@ -760,6 +765,8 @@ func request_breaker() -> void:
 @rpc("authority", "call_local", "reliable")
 func set_power(on: bool) -> void:
 	power = on
+	if not floor_info.is_empty() and not floor_info.parts.breaker.is_empty():
+		Sfx.play_at(self, "breaker_on" if on else "breaker_off", floor_info.parts.breaker.pos, 5.0)
 	if hud:
 		hud.toast("The lights come back on." if on else "The power is cut. It's dark down here, and dark is safer from a Stalker.")
 
@@ -1068,13 +1075,8 @@ func gas_fx(pos: Vector3) -> void:
 	tw.tween_interval(GAS_TIME * 0.7)
 	tw.tween_property(mat, "albedo_color:a", 0.0, GAS_TIME * 0.3)
 	tw.tween_callback(ball.queue_free)
-	var snd := AudioStreamPlayer3D.new()
-	snd.stream = Intro._noise_sound(0.6, false)
-	snd.unit_size = 8.0
-	add_child(snd)
-	snd.global_position = pos
-	snd.finished.connect(snd.queue_free)
-	snd.play()
+	Sfx.play_at(self, "gas_pop", pos, 6.0)
+	Sfx.play_at(self, "gas_hiss", pos, 5.0, -4.0)
 
 
 func _remove_holder(s: Specimen, id: int) -> void:
@@ -1489,8 +1491,38 @@ func damage_player(id: int, amount: float, source: String, species := "") -> voi
 		return
 	hp[id] = maxf(0.0, hp_of(id) - amount)
 	player_hurt.rpc(id, hp[id])
+	var now := Time.get_ticks_msec()
+	if now - int(_hurt_snd_at.get(id, -100000)) > HURT_SOUND_GAP_MS:   # gas and shocks hurt every frame: one sound, not sixty
+		_hurt_snd_at[id] = now
+		hurt_fx.rpc(id, species)
 	if hp[id] <= 0.0:
 		kill_player(id, source)
+
+
+const HURT_SOUND_GAP_MS := 400
+var _hurt_snd_at := {}   # host: peer id -> when their last hit sound went out
+
+
+## The sound of a hit, at the player who took it: a Sparker's shock, a Copycat's bite, or a thump.
+@rpc("authority", "call_local", "reliable")
+func hurt_fx(id: int, species: String) -> void:
+	var p := get_player(id)
+	if p == null:
+		return
+	var at := p.global_position + Vector3(0, 1.0, 0)
+	match species:
+		"sparker":
+			Sfx.play_at(self, "spark_zap", at, 4.0)
+		"copycat":
+			Sfx.play_at(self, "copycat_bite", at, 4.0)
+		_:
+			Sfx.play_at(self, "player_hit", at, 4.0)
+
+
+## A hunter broke through a closed door.
+@rpc("authority", "call_local", "reliable")
+func door_smash_fx(pos: Vector3) -> void:
+	Sfx.play_at(self, "door_smash", pos + Vector3(0, 1.0, 0), 7.0, 2.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1567,6 +1599,7 @@ func _tick_danger(dt: float) -> void:
 					pounding = true
 			room_bash[i] = float(room_bash.get(i, 0.0)) + dt if pounding else maxf(0.0, float(room_bash.get(i, 0.0)) - dt)
 			if room_bash[i] >= ROOM_DOOR_FORCE:
+				door_smash_fx.rpc(c)
 				set_room_door.rpc(i, false)
 				_broadcast("Something smashed a door open!")
 	if active_floor >= 0 and doors[1] and floor_info.has("cab"):
@@ -1730,13 +1763,7 @@ func specimen_exploded(s: Specimen) -> void:
 @rpc("authority", "call_local", "reliable")
 func boom_fx(pos: Vector3) -> void:
 	_pulse_sphere(pos, Specimen.BOOM_RADIUS, Color(1.0, 0.85, 0.4, 0.8), 0.5)
-	var snd := AudioStreamPlayer3D.new()
-	snd.stream = Intro._noise_sound(1.2, false)
-	snd.unit_size = 14.0
-	add_child(snd)
-	snd.global_position = pos
-	snd.finished.connect(snd.queue_free)
-	snd.play()
+	Sfx.play_at(self, "explosion", pos, 14.0, 2.0, 0.7)
 
 
 ## A Glimmer teleported: a pale flash at both ends.
@@ -1744,6 +1771,8 @@ func boom_fx(pos: Vector3) -> void:
 func blink_fx(from: Vector3, to: Vector3) -> void:
 	_pulse_sphere(from, 1.6, Color(0.6, 0.9, 1.0, 0.8), 0.35)
 	_pulse_sphere(to, 1.6, Color(0.6, 0.9, 1.0, 0.8), 0.35)
+	Sfx.play_at(self, "blink", from, 4.0)
+	Sfx.play_at(self, "blink", to, 4.0, 0.0, 1.2)
 
 
 func _pulse_sphere(pos: Vector3, radius: float, color: Color, secs: float) -> void:
@@ -2344,6 +2373,7 @@ func _selftest() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_check(room_door_closed(di) and not (rdl[di].shape as CollisionShape3D).disabled, "E closes it, and the closed door is solid")
+	_check(Sfx.last == "door_close", "and it shuts with a sound everyone hears")
 	var dq := PhysicsRayQueryParameters3D.create(dc + outward * 1.0, dc - outward * 1.0)
 	_check(not get_world_3d().direct_space_state.intersect_ray(dq).is_empty(), "nothing gets through a closed doorway")
 	_check(not Floors.open_between(mz, dcell, ddir) and Floors.open_between(mz, dcell, ddir, true),
@@ -2372,9 +2402,11 @@ func _selftest() -> void:
 	p.global_position = Vector3(bk.pos.x, Floors.EXP_Y + 0.05, bk.pos.z)
 	_check(near_breaker(p.global_position) and room_door_near(p.global_position) == -1 or near_breaker(p.global_position),
 		"standing at the breaker box, E reaches it")
+	Sfx.last = ""
 	request_breaker.rpc_id(1)
 	_update_light()
 	_check(not power and not (floor_info.lights[0] as OmniLight3D).visible, "E at the breaker cuts the floor's lights")
+	_check(Sfx.last == "breaker_off", "and you hear the breaker clunk off")
 	p.torch_on = false
 	_check(hunt_range_for(p) == DARK_HUNT_RANGE, "in the dark a Stalker only finds you up close (%d m)" % int(DARK_HUNT_RANGE))
 	var far_cell := Vector3.INF
@@ -3346,6 +3378,21 @@ func _selftest() -> void:
 	hud.close_menu()
 	_check(Credits.missing().is_empty() and Credits.incomplete().is_empty(),
 		"every file under assets/ has a credits entry with its author, source and license %s" % str(Credits.missing() + Credits.incomplete()))
+	_check(Sfx.missing().is_empty(), "every sound the game names is in assets/sounds/ %s" % str(Sfx.missing()))
+	var snd_ok := true
+	var snd_bytes := 0
+	for k in Sfx.SOUNDS:
+		for f in Sfx.SOUNDS[k]:
+			var snd_st := load(Sfx.DIR + String(f) + ".ogg") as AudioStreamOggVorbis
+			snd_ok = snd_ok and snd_st != null and snd_st.get_length() > 0.05 and snd_st.get_length() < 2.0
+			var fa := FileAccess.open(Sfx.DIR + String(f) + ".ogg", FileAccess.READ)
+			snd_bytes += fa.get_length() if fa else 0
+	_check(snd_ok, "every sound loads and is a short clip (under 2 s)")
+	_check(snd_bytes < 500 * 1024, "all the sounds together stay small (%d KB)" % (snd_bytes / 1024))
+	var voices_ok := true
+	for sp in Specimen.SPECIES:
+		voices_ok = voices_ok and (Specimen.SPECIES[sp].has("cart") or Sfx.VOICES.has(sp))
+	_check(voices_ok, "every monster has its own voice")
 	_check(not InputMap.has_action("restart"), "and no restart key")
 	toggle_menu()
 	_check(hud.menu_open and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Esc opens the menu")
@@ -3511,6 +3558,11 @@ func _selftest() -> void:
 	_check(intro.swarm.all(func(c): return not c.node.visible) or intro.is_queued_for_deletion(),
 		"every alien has gone inside by the end")
 	_check(intro.is_queued_for_deletion() and p.cam.h_offset == 0.0, "intro cleans up and stops the screen shake")
+	var heard_all := true
+	for k in ["door_close", "door_open", "door_smash", "breaker_off", "breaker_on", "cart_strap", "torch", "spark_zap", "gas_pop", "copycat_reveal", "burrow_dig", "burrow_erupt", "explosion", "blink", "skitter_hurt"]:
+		heard_all = heard_all and Sfx.counts.has(k)
+	_check(heard_all, "doors, breakers, carts, flashlights and every monster trick made their sounds during these tests")
+	_check(int(Sfx.counts.get("player_hit", 0)) < 30, "a hit that lasts (gas, shocks) makes a sound now and then, not every frame (%d)" % int(Sfx.counts.get("player_hit", 0)))
 	print("Restaurant, dinner and the opening:")
 	var dn_rest := Level.restaurant
 	var dn_cab: Dictionary = Level.roof_cab
