@@ -284,12 +284,25 @@ The mazes are gone. Every floor is now laid out like a real building.
 - **Each monster has a voice**: Skitters chitter, Brutes grunt and roar when provoked, Glimmers chirp and whoosh when they blink, Stalkers breathe and snarl while hunting, Bloaters burble, a hidden Copycat is silent until it springs, a Burrower rumbles under the floor, and a live Sparker buzzes until the power is cut.
 - Hits sound like what hit you (a shock, a bite, a thump), at most every 0.4 s.
 
+## Monster bodies (build 33)
+Every monster now has a real body, built in code by `scripts/creatures.gd` (`Creatures`) from a handful of shared shapes, so it adds no files and almost no memory. Bodies animate on every computer from how fast the monster is moving, so this adds no network traffic, and monsters out of sight (or past 45 m) skip the work.
+- **Skitter**: a low six-legged beetle with a split shell, four small eyes and twitching feelers. It scuttles on a tripod gait.
+- **Brute**: an armoured four-legged charger with a bone face shield, two horns, back plates and a tail.
+- **Glimmer**: a hovering glass lantern with a bright core, three orbiting shards and dangling threads.
+- **Sparker**: a brass machine bug with a glowing filament under a dome and two copper prongs where the sparks jump.
+- **Bloater**: a spotted balloon on tiny feet that breathes in and out and waddles.
+- **Copycat**: when it drops the disguise, a crate-shaped mouth on spindly legs that chomps as it runs.
+- **Burrower**: a segmented mole-worm with a pink snout and shovel claws.
+- **Stalker**: a gaunt crawler with long arms, a cluster of six eyes and a swaying tail.
+
+A knocked-out monster slumps onto its side, and a hunting one moves faster. The selftest checks that every body has its parts, stands on the floor (the Glimmer floats), fits its collision box and moves its legs. `--shot-monsters` saves a close-up of each one.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
 2. Proximity voice chat.
 3. The infestation climbing the floors, and the rooftop last stand.
-4. More real art: models for the monsters and props, and music.
+4. More real art: models for the props, and music.
 
 ## Textures (build 15)
 Everything is still built in code: no image files. `scripts/textures.gd` (`Textures`) generates tileable noise textures at startup (about 0.75 s) for asphalt, sidewalk slabs, gravel roofs, tile floors, car paint/glass/tyres, rusty metal and the cracked glowing rock.

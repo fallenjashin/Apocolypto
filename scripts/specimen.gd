@@ -168,6 +168,8 @@ var _snd_stunned := false
 var _snd_load := 0
 var _snd_t := 0.0
 var _snd_pos := Vector3.ZERO
+var rig := {}                      # its body's moving parts (see Creatures)
+var _anim_pos := Vector3.INF
 
 
 func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
@@ -239,25 +241,13 @@ func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 
 
 func _build_creature(size: float) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3.ONE * size
 	body_mat = StandardMaterial3D.new()
 	body_mat.albedo_color = spec.color
+	body_mat.roughness = 0.7
 	body_mat.emission_enabled = true
 	body_mat.emission = spec.color
 	body_mat.emission_energy_multiplier = 0.3
-	bm.material = body_mat
-	mi.mesh = bm
-	pivot.add_child(mi)
-	for side in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		var em := BoxMesh.new()
-		em.size = Vector3.ONE * size * 0.18
-		em.material = Level.mat(Color(1, 1, 0.7), 4.0)
-		eye.mesh = em
-		eye.position = Vector3(side * size * 0.22, size * 0.15, -size * 0.5 - 0.01)
-		pivot.add_child(eye)
+	rig = Creatures.build(pivot, species, size, body_mat)
 
 
 ## The crate a Copycat pretends to be: the same stack of two wooden crates the storerooms
@@ -311,6 +301,21 @@ func _cart_box(at: Vector3, size: Vector3, m: Material) -> void:
 	mi.mesh = bm
 	mi.position = at
 	pivot.add_child(mi)
+
+
+## Every peer: moves the legs, jaws and tails. Skipped while it can't be seen.
+func _process(delta: float) -> void:
+	if rig.is_empty() or delta <= 0.0:
+		return
+	var here := global_position
+	var speed := 0.0 if _anim_pos == Vector3.INF else Vector2(here.x - _anim_pos.x, here.z - _anim_pos.z).length() / delta
+	_anim_pos = here
+	if not pivot.visible or not is_visible_in_tree():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.global_position.distance_squared_to(here) > Creatures.SEE_DIST * Creatures.SEE_DIST:
+		return
+	Creatures.animate(rig, delta, speed if speed < 20.0 else 0.0, is_stunned(), mood == 1)
 
 
 func _ready() -> void:

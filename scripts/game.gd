@@ -103,7 +103,8 @@ var test_failures := 0
 
 
 func _exit_tree() -> void:
-	Sfx.clear()   # let go of the loaded sounds so quitting leaves nothing behind
+	Sfx.clear()   # let go of the loaded sounds and shared meshes so quitting leaves nothing behind
+	Creatures.clear()
 
 
 func _ready() -> void:
@@ -131,7 +132,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors", "--shot-monsters"]:
 		if a in args:
 			test_mode = a
 	if test_mode == "":
@@ -144,6 +145,7 @@ func _ready() -> void:
 		"--shot-hud": _shot_hud()
 		"--shot-dinner": _shot_dinner()
 		"--shot-floors": _shot_floors()
+		"--shot-monsters": _shot_monsters()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -3393,6 +3395,42 @@ func _selftest() -> void:
 	for sp in Specimen.SPECIES:
 		voices_ok = voices_ok and (Specimen.SPECIES[sp].has("cart") or Sfx.VOICES.has(sp))
 	_check(voices_ok, "every monster has its own voice")
+	var body_ok := true
+	var feet_ok := true
+	var fit_ok := true
+	var moves_ok := true
+	var body_notes := []
+	var body_mat := StandardMaterial3D.new()
+	for sp in ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "burrower", "stalker"]:
+		var sz := 1.0
+		var test_pivot := Node3D.new()
+		add_child(test_pivot)
+		var test_rig := Creatures.build(test_pivot, sp, sz, body_mat)
+		var n_parts := test_pivot.find_children("*", "MeshInstance3D", true, false).size()
+		body_ok = body_ok and n_parts >= 5
+		var bb := Creatures.bounds(test_pivot)
+		var bottom := bb.position.y
+		var half := maxf(maxf(-bb.position.x, bb.end.x), maxf(-bb.position.z, bb.end.z))
+		# Everything but the hovering Glimmer stands on the floor (the box's bottom is at -size/2).
+		feet_ok = feet_ok and bottom > -0.56 * sz and (sp == "glimmer" or bottom < -0.44 * sz)
+		fit_ok = fit_ok and half < 1.0 * sz
+		body_notes.append("%s %d parts, feet %.2f, reach %.2f" % [sp, n_parts, bottom, half])
+		if not (test_rig.walk as Array).is_empty():
+			var leg: Node3D = test_rig.walk[0][0]
+			var leg_was := leg.rotation
+			for _i in 4:
+				Creatures.animate(test_rig, 0.05, 3.0, false, false)
+			var leg_ok := leg.rotation.distance_to(leg_was) > 0.01
+			moves_ok = moves_ok and leg_ok
+			if not leg_ok:
+				body_notes.append("%s legs still" % sp)
+		elif sp != "glimmer" and sp != "bloater":
+			moves_ok = false
+		test_pivot.free()
+	_check(body_ok, "every monster has a real body of its own (5+ parts each)")
+	_check(feet_ok, "every walking monster's feet touch the floor and the Glimmer floats just above it" + ("" if feet_ok else " " + "; ".join(body_notes)))
+	_check(fit_ok, "no monster's body sticks far out of the box it collides with")
+	_check(moves_ok, "monsters move their legs when they walk" + ("" if moves_ok else " " + "; ".join(body_notes)))
 	_check(not InputMap.has_action("restart"), "and no restart key")
 	toggle_menu()
 	_check(hud.menu_open and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Esc opens the menu")
@@ -3731,6 +3769,58 @@ func _selftest() -> void:
 	await get_tree().physics_frame
 	print("SELFTEST: %s" % ("PASS" if test_failures == 0 else "%d FAILED" % test_failures))
 	get_tree().quit(0 if test_failures == 0 else 1)
+
+
+## Close-ups of every monster's body, mid-stride, in a lit hallway:
+## SHOT_DIR=... godot --path . -- --shot-monsters
+func _shot_monsters() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	var f: int = Floors.site_floors(0)[0]
+	_build_floor(f, 4242 + f)
+	for sp in specimens():
+		sp.free()
+	for c in carts():
+		c.free()
+	var at := Floors.cell_center(Vector2i(0, 1))
+	p.global_position = at + Vector3(0, 0.05, 0)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI   # looking down the hallway (+Z)
+	p.head.rotation.x = -0.42
+	hud.visible = false
+	await _wait(0.2)
+	var names := ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "burrower", "stalker"]
+	var i := 0
+	for n in names:
+		var size: float = Specimen.SPECIES[n].size
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var spot := p.global_position + fwd * (1.4 + size * 1.1)
+		var s := specimen_spawner.spawn(["SHOT%d" % i, n, Vector3(spot.x, p.global_position.y + size * 0.5 + 0.02, spot.z)]) as Specimen
+		s.set_physics_process(false)
+		s.set_process(false)
+		s.freeze = true
+		s.mood = 0
+		s.tag.visible = false
+		if s.disguise:
+			s.disguise.visible = false
+		if s.mound:
+			s.mound.visible = false
+		s.pivot.visible = true
+		s.pivot.rotation.y = PI - 0.7   # three-quarter view, facing the camera
+		for k in 4:
+			Creatures.animate(s.rig, 0.05, 3.0, false, false)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/monster_%s.png" % [dir, n])
+		s.free()
+		i += 1
+	get_tree().quit(0)
 
 
 ## Screenshots of the HUD in each phase of a run (for checking the layout).
