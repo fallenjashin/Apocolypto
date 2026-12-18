@@ -1,6 +1,8 @@
 class_name Props
 extends RefCounted
-## Furniture for the rooms, built from boxes like everything else (no model files yet).
+## Furniture for the rooms, built from boxes like everything else. A few items also have a
+## free CC0 model from Poly Haven (MODELS): where its file is in the project, the model is shown
+## in place of the listed box parts, and the solid ones stay as invisible collision.
 ## Each item is a list of parts in the wall's own frame:
 ##   [along, up, out, size_along, size_up, size_out, color, surface, solid, glow]
 ## "along" runs along the wall, "out" points into the room (0 = against the wall).
@@ -85,9 +87,37 @@ const ITEMS := {
 		[0, 0.95, 0.82, 0.6, 0.05, 0.2, DARK, "", false]],
 	"prize_shelf": [[0, 0.9, 0.3, 1.3, 1.8, 0.5, Color(0.9, 0.2, 0.5), "paint", true], [-0.35, 1.3, 0.35, 0.35, 0.35, 0.35, null, "cloth", false],
 		[0.35, 0.7, 0.35, 0.35, 0.35, 0.35, null, "cloth", false]],
+	"wet_sign": [[0, 0.32, 0.6, 0.3, 0.63, 0.36, Color(1.0, 0.85, 0.1), "paint", false]],
+	"barrel": [[0, 0.44, 0.35, 0.56, 0.88, 0.56, Color(0.8, 0.2, 0.15), "metal", true]],
+	"extinguisher": [[0, 0.33, 0.2, 0.28, 0.66, 0.3, Color(0.85, 0.1, 0.1), "paint", false]],
+	"medkit": [[0, 0.05, 0.35, 0.52, 0.1, 0.35, WHITE, "paint", false]],
 	"clown": [[0, 0.6, 0.5, 0.6, 1.2, 0.5, Color(0.95, 0.3, 0.3), "paint", true], [0, 1.45, 0.5, 0.45, 0.45, 0.45, WHITE, "paint", false],
 		[0, 1.75, 0.5, 0.6, 0.2, 0.6, Color(0.2, 0.7, 0.95), "paint", false]],
 }
+
+
+## Real-size models (metres, origin at the base) shown in place of some items' boxes.
+## item: [file under assets/models/, how far out from the wall point, part indexes it replaces]
+const MODEL_DIR := "res://assets/models/"
+const MODELS := {
+	"chair": ["plastic_monobloc_chair_01/plastic_monobloc_chair_01_1k.gltf", 0.4, [0]],
+	"wet_sign": ["WetFloorSign_01/WetFloorSign_01_1k.gltf", 0.6, [0]],
+	"barrel": ["Barrel_01/Barrel_01_1k.gltf", 0.35, [0]],
+	"extinguisher": ["korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.gltf", 0.2, [0]],
+	"medkit": ["medical_box/medical_box_1k.gltf", 0.35, [0]],
+}
+
+static var _scenes := {}
+
+
+## The model scene for an item, or null if it has none or its file isn't in the project.
+static func model_scene(item: String) -> PackedScene:
+	if not MODELS.has(item):
+		return null
+	if not _scenes.has(item):
+		var path: String = MODEL_DIR + String(MODELS[item][0])
+		_scenes[item] = load(path) if ResourceLoader.exists(path) else null
+	return _scenes[item]
 
 
 ## How far the solid part of any item may reach out from the wall (the wall point is 0.2 m out).
@@ -113,12 +143,40 @@ static func place(root: Node3D, item: String, wallp: Vector3, _along: Vector3, i
 	var yaw := atan2(inw.x, inw.z)
 	var along := Vector3(inw.z, 0, -inw.x)
 	var n := 0
-	for part in ITEMS[item]:
+	var scene := model_scene(item)
+	var replaced: Array = []
+	if scene != null:
+		var model := scene.instantiate() as Node3D
+		model.name = "Model_" + item
+		model.position = wallp + inw * float(MODELS[item][1])   # same local frame as Level.box
+		root.add_child(model)
+		model.rotation.y = yaw + rng.randf_range(-0.15, 0.15)   # not lined up perfectly, like real things
+		replaced = MODELS[item][2]
+		n += 1
+	for k in ITEMS[item].size():
+		var part: Array = ITEMS[item][k]
+		var pos: Vector3 = wallp + along * float(part[0]) + Vector3.UP * float(part[1]) + inw * float(part[2])
+		if k in replaced:
+			if bool(part[8]):
+				_solid_only(root, pos, Vector3(part[3], part[4], part[5]), yaw)
+			continue
 		var col = part[6]
 		if col == null:
 			col = BRIGHT[rng.randi_range(0, BRIGHT.size() - 1)]
 		var glow: float = part[9] if part.size() > 9 else 0.0
-		var pos: Vector3 = wallp + along * float(part[0]) + Vector3.UP * float(part[1]) + inw * float(part[2])
 		Level.box(root, pos, Vector3(part[3], part[4], part[5]), col, bool(part[8]), Vector3(0, yaw, 0), glow, String(part[7]))
 		n += 1
 	return n
+
+
+## An invisible solid box (the collision of a part a model now shows).
+static func _solid_only(root: Node3D, pos: Vector3, size: Vector3, yaw: float) -> void:
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	sb.add_child(cs)
+	sb.position = pos
+	sb.rotation.y = yaw
+	root.add_child(sb)

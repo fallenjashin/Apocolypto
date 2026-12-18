@@ -31,12 +31,12 @@ const FLOOR_SURFACE := {"tile": "floor_tile", "wood": "floor_wood", "cloth": "fl
 
 const KINDS := {
 	# Everywhere
-	"restroom_m": {"label": "Men's Restroom", "sizes": ["s"], "floor": Color(0.82, 0.84, 0.86), "fk": "tile", "items": ["stall", "stall", "sink"], "fill": 0.8},
-	"restroom_w": {"label": "Women's Restroom", "sizes": ["s"], "floor": Color(0.84, 0.82, 0.86), "fk": "tile", "items": ["stall", "stall", "sink"], "fill": 0.8},
+	"restroom_m": {"label": "Men's Restroom", "sizes": ["s"], "floor": Color(0.82, 0.84, 0.86), "fk": "tile", "items": ["stall", "stall", "sink", "wet_sign"], "fill": 0.8},
+	"restroom_w": {"label": "Women's Restroom", "sizes": ["s"], "floor": Color(0.84, 0.82, 0.86), "fk": "tile", "items": ["stall", "stall", "sink", "wet_sign"], "fill": 0.8},
 	"stairwell": {"label": "Stairwell", "sizes": ["s"], "floor": Color(0.45, 0.45, 0.47), "fk": "metal", "items": ["stairs", "pipes"], "fill": 1.0},
-	"janitor": {"label": "Janitor's Closet", "sizes": ["s"], "floor": Color(0.4, 0.42, 0.4), "fk": "tile", "items": ["shelf", "mop_sink", "crates"], "fill": 0.7},
-	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.7},
-	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "pipes"], "fill": 0.8},
+	"janitor": {"label": "Janitor's Closet", "sizes": ["s"], "floor": Color(0.4, 0.42, 0.4), "fk": "tile", "items": ["shelf", "mop_sink", "crates", "wet_sign"], "fill": 0.7},
+	"storage": {"label": "Storage", "sizes": ["s", "m"], "floor": Color(0.38, 0.38, 0.4), "fk": "metal", "items": ["shelf", "crates", "shelf", "extinguisher"], "fill": 0.7},
+	"boiler": {"label": "Boiler Room", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.29, 0.28), "fk": "metal", "items": ["boiler", "pipes", "barrel"], "fill": 0.8},
 	# Office tower (our building)
 	"office": {"label": "Office", "sizes": ["s"], "floor": Color(0.35, 0.38, 0.45), "fk": "cloth", "items": ["desk", "cabinet", "plant", "bookshelf"], "fill": 0.6},
 	"open_office": {"label": "Open Office", "sizes": ["m", "l"], "floor": Color(0.33, 0.36, 0.44), "fk": "cloth", "items": ["desk", "desk", "cabinet", "plant"], "fill": 0.7},
@@ -52,7 +52,7 @@ const KINDS := {
 	"pharmacy": {"label": "Pharmacy", "sizes": ["s", "m"], "floor": Color(0.78, 0.8, 0.82), "fk": "tile", "items": ["shelf", "counter", "shelf"], "fill": 0.8},
 	"waiting": {"label": "Waiting Room", "sizes": ["m", "l"], "floor": Color(0.55, 0.62, 0.7), "fk": "tile", "items": ["bench", "bench", "plant", "vending"], "fill": 0.7},
 	"lab": {"label": "Lab", "sizes": ["s", "m"], "floor": Color(0.8, 0.82, 0.84), "fk": "tile", "items": ["lab_bench", "cabinet", "lab_bench"], "fill": 0.7},
-	"supply": {"label": "Supply Room", "sizes": ["s"], "floor": Color(0.6, 0.65, 0.66), "fk": "tile", "items": ["shelf", "shelf", "cart"], "fill": 0.8},
+	"supply": {"label": "Supply Room", "sizes": ["s"], "floor": Color(0.6, 0.65, 0.66), "fk": "tile", "items": ["shelf", "shelf", "cart", "medkit"], "fill": 0.8},
 	"morgue": {"label": "Morgue", "sizes": ["s", "m"], "floor": Color(0.55, 0.6, 0.62), "fk": "tile", "items": ["drawers", "drawers", "op_table"], "fill": 0.8},
 	# Mall
 	"clothing": {"label": "Clothing Store", "sizes": ["m", "l"], "floor": Color(0.85, 0.8, 0.72), "fk": "wood", "items": ["rack", "rack", "counter", "mirror"], "fill": 0.7},
@@ -62,14 +62,14 @@ const KINDS := {
 	"food_court": {"label": "Food Court", "sizes": ["l"], "floor": Color(0.86, 0.82, 0.74), "fk": "tile", "items": ["food_stall", "cafe_table", "cafe_table", "food_stall"], "fill": 0.8},
 	"cafe": {"label": "Cafe", "sizes": ["s", "m"], "floor": Color(0.55, 0.4, 0.3), "fk": "wood", "items": ["kitchen", "cafe_table", "counter"], "fill": 0.7},
 	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
-	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker"], "fill": 0.7},
-	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "crates", "shelf"], "fill": 0.7},
+	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker", "extinguisher"], "fill": 0.7},
+	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "barrel", "crates", "shelf"], "fill": 0.7},
 	# Amusement park
 	"arcade": {"label": "Arcade", "sizes": ["m", "l"], "floor": Color(0.2, 0.12, 0.3), "fk": "cloth", "items": ["arcade", "arcade", "arcade", "prize_shelf"], "fill": 0.8},
 	"gift_shop": {"label": "Gift Shop", "sizes": ["s", "m"], "floor": Color(0.9, 0.75, 0.55), "fk": "wood", "items": ["toy_shelf", "rack", "counter"], "fill": 0.7},
 	"snack_bar": {"label": "Snack Bar", "sizes": ["s", "m"], "floor": Color(0.9, 0.55, 0.4), "fk": "tile", "items": ["food_stall", "cafe_table", "vending"], "fill": 0.7},
 	"lockers": {"label": "Staff Lockers", "sizes": ["s"], "floor": Color(0.5, 0.55, 0.6), "fk": "tile", "items": ["locker", "bench", "locker"], "fill": 0.8},
-	"first_aid": {"label": "First Aid", "sizes": ["s"], "floor": Color(0.85, 0.85, 0.88), "fk": "tile", "items": ["bed", "cabinet", "cart"], "fill": 0.7},
+	"first_aid": {"label": "First Aid", "sizes": ["s"], "floor": Color(0.85, 0.85, 0.88), "fk": "tile", "items": ["bed", "cabinet", "cart", "medkit"], "fill": 0.7},
 	"costumes": {"label": "Costume Storage", "sizes": ["s", "m"], "floor": Color(0.5, 0.35, 0.5), "fk": "wood", "items": ["rack", "rack", "crates"], "fill": 0.8},
 	"control_room": {"label": "Ride Control", "sizes": ["s"], "floor": Color(0.25, 0.25, 0.3), "fk": "metal", "items": ["monitors", "server", "rack"], "fill": 0.8},
 	"funhouse": {"label": "Funhouse", "sizes": ["m", "l"], "floor": Color(0.9, 0.3, 0.5), "fk": "paint", "items": ["mirror", "mirror", "clown"], "fill": 0.7},

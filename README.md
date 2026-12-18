@@ -272,6 +272,11 @@ The mazes are gone. Every floor is now laid out like a real building.
 - `Textures.PHOTO` lists them. Room floors map through `FloorPlan.FLOOR_SURFACE`, so props (desks, sofas, sinks) keep their own looks. If a file is ever missing, the surface falls back to the painted-in-code texture.
 - Sources, authors and licenses: the Credits screen, `scripts/credits.gd` and `assets/LICENSES.md`.
 
+## Poly Haven models (build 31)
+- Five CC0 models from Poly Haven, real size, textures shrunk to 256 px (about 1 MB on disk): a plastic chair (patient rooms), a wet floor sign (restrooms and janitor's closets), a red barrel (boiler rooms and loading docks), a fire extinguisher (storage rooms and security offices) and a medical case (first aid and supply rooms).
+- `Props.MODELS` says which furniture item each one replaces. The model is shown instead of that item's boxes; solid boxes stay as invisible collision, so movement and pathing are unchanged. If a model file is missing, the old boxes show.
+- Each is on the Credits screen and in `assets/LICENSES.md`.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

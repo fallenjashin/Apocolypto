@@ -3241,6 +3241,23 @@ func _selftest() -> void:
 	for sr in FloorPlan.SITE_ROOMS:
 		floors_ok = floors_ok and Textures.PHOTO.has(String(sr.get("hall_floor", "floor_tile")))
 	_check(floors_ok, "every room and hallway floor has a photo surface (the funhouse keeps its glossy paint)")
+	var models_ok := true
+	for mk in Props.MODELS:
+		models_ok = models_ok and Props.model_scene(mk) != null and Props.ITEMS.has(mk)
+	_check(models_ok, "every Poly Haven model loads and has a furniture entry")
+	var mroot := Node3D.new()
+	add_child(mroot)
+	var mrng := RandomNumberGenerator.new()
+	Props.place(mroot, "barrel", Vector3(500, 0, 500), Vector3.RIGHT, Vector3.BACK, mrng)
+	var m_vis := 0
+	var m_solid := 0
+	for c in mroot.get_children():
+		if c.name.begins_with("Model_"):
+			m_vis += 1
+		elif c is StaticBody3D and c.find_children("*", "MeshInstance3D").is_empty():
+			m_solid += 1
+	_check(m_vis == 1 and m_solid == 1 and mroot.get_child_count() == 2, "a barrel shows its model and keeps an invisible solid box, with no grey box left behind")
+	mroot.queue_free()
 	_check(not (Textures.surface("", Color.RED, 2.0) as StandardMaterial3D).albedo_texture, "glowing things stay plain and bright")
 	var rm := Textures.rock_mesh(10.0, 3, 0.3)
 	var rmin := 1e9

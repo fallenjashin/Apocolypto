@@ -22,3 +22,15 @@ was turned into a grey detail map so the game's own colours tint it.
 | textures/metal_plate_* | https://polyhaven.com/a/metal_plate | Rob Tuytel |
 | textures/asphalt_02_* | https://polyhaven.com/a/asphalt_02 | Rob Tuytel |
 | textures/concrete_tiles_* | https://polyhaven.com/a/concrete_tiles | Dimitrios Savva |
+
+## Poly Haven models (CC0 1.0, public domain)
+
+Downloaded as glTF at 1k, textures then shrunk to 256 px. Real size, in metres.
+
+| Folder | Asset page | Author |
+|---|---|---|
+| models/WetFloorSign_01 | https://polyhaven.com/a/WetFloorSign_01 | Fran Calvente |
+| models/Barrel_01 | https://polyhaven.com/a/Barrel_01 | Jorge Camacho |
+| models/medical_box | https://polyhaven.com/a/medical_box | Ulan Cabanilla |
+| models/plastic_monobloc_chair_01 | https://polyhaven.com/a/plastic_monobloc_chair_01 | Kuutti Siitonen |
+| models/korean_fire_extinguisher_01 | https://polyhaven.com/a/korean_fire_extinguisher_01 | UM JOORIN |

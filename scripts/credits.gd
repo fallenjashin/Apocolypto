@@ -35,6 +35,21 @@ const ENTRIES := [
 	{"what": "Concrete Tiles texture (sidewalks)", "author": "Dimitrios Savva",
 		"source": "https://polyhaven.com/a/concrete_tiles", "license": "CC0 1.0 (public domain)",
 		"files": ["textures/concrete_tiles_albedo.jpg", "textures/concrete_tiles_normal.jpg"]},
+	{"what": "Wet Floor Sign 01 model (restrooms and janitor's closets)", "author": "Fran Calvente",
+		"source": "https://polyhaven.com/a/WetFloorSign_01", "license": "CC0 1.0 (public domain)",
+		"files": ["models/WetFloorSign_01/WetFloorSign_01.bin", "models/WetFloorSign_01/WetFloorSign_01_1k.gltf", "models/WetFloorSign_01/textures/WetFloorSign_01_arm_1k.jpg", "models/WetFloorSign_01/textures/WetFloorSign_01_diff_1k.jpg", "models/WetFloorSign_01/textures/WetFloorSign_01_nor_gl_1k.jpg"]},
+	{"what": "Barrel 01 model (boiler rooms and loading docks)", "author": "Jorge Camacho",
+		"source": "https://polyhaven.com/a/Barrel_01", "license": "CC0 1.0 (public domain)",
+		"files": ["models/Barrel_01/Barrel_01.bin", "models/Barrel_01/Barrel_01_1k.gltf", "models/Barrel_01/textures/Barrel_01_explosive_arm_1k.jpg", "models/Barrel_01/textures/Barrel_01_explosive_diff_1k.jpg", "models/Barrel_01/textures/Barrel_01_explosive_nor_gl_1k.jpg"]},
+	{"what": "Medical Box model (first aid and supply rooms)", "author": "Ulan Cabanilla",
+		"source": "https://polyhaven.com/a/medical_box", "license": "CC0 1.0 (public domain)",
+		"files": ["models/medical_box/medical_box.bin", "models/medical_box/medical_box_1k.gltf", "models/medical_box/textures/medical_box_arm_1k.jpg", "models/medical_box/textures/medical_box_diff_1k.jpg", "models/medical_box/textures/medical_box_nor_gl_1k.jpg"]},
+	{"what": "Plastic Monobloc Chair 01 model (patient room chairs)", "author": "Kuutti Siitonen",
+		"source": "https://polyhaven.com/a/plastic_monobloc_chair_01", "license": "CC0 1.0 (public domain)",
+		"files": ["models/plastic_monobloc_chair_01/plastic_monobloc_chair_01.bin", "models/plastic_monobloc_chair_01/plastic_monobloc_chair_01_1k.gltf", "models/plastic_monobloc_chair_01/textures/plastic_monobloc_chair_01_arm_1k.jpg", "models/plastic_monobloc_chair_01/textures/plastic_monobloc_chair_01_diff_1k.jpg", "models/plastic_monobloc_chair_01/textures/plastic_monobloc_chair_01_nor_gl_1k.jpg"]},
+	{"what": "Fire Extinguisher 01 model (storage rooms and security offices)", "author": "UM JOORIN",
+		"source": "https://polyhaven.com/a/korean_fire_extinguisher_01", "license": "CC0 1.0 (public domain)",
+		"files": ["models/korean_fire_extinguisher_01/korean_fire_extinguisher_01.bin", "models/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.gltf", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_arm_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_diff_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_body_nor_gl_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_glass_arm_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_glass_diff_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_glass_nor_gl_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_paper_arm_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_paper_diff_1k.jpg", "models/korean_fire_extinguisher_01/textures/korean_fire_extinguisher_01_paper_nor_gl_1k.jpg"]},
 ]
 
 
@@ -80,8 +95,8 @@ static func text() -> String:
 	for e in ENTRIES:
 		lines.append("%s\n    by %s\n    %s\n    License: %s" % [e.what, e.author, e.source, e.license])
 		lines.append("")
-	lines.append("Textures from Poly Haven were shrunk and turned grey so the game can colour them.")
-	lines.append("Everything else (models, sounds, music and the other textures) is made in code for this game.")
+	lines.append("Floor and wall textures from Poly Haven were shrunk and turned grey so the game can colour them. Model textures were shrunk to 256 px.")
+	lines.append("Everything else (the other models and textures, sounds and music) is made in code for this game.")
 	lines.append("")
 	lines.append("Godot Engine license:")
 	lines.append(Engine.get_license_text())
