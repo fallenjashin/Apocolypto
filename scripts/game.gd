@@ -3389,6 +3389,20 @@ func _selftest() -> void:
 	_check(glass > 100 and glass < Textures.SIZE * 2 - 100, "the building texture has both windows and wall")
 	_check(Textures.surface("", Color(0.5, 0.5, 0.5)).albedo_texture != null and Textures.surface("facade:3", Color(0.2, 0.2, 0.2)) is ShaderMaterial, "plain surfaces get a texture and buildings get the window shader")
 	var photos_ok := true
+	var crew_holder := Node3D.new()
+	add_child(crew_holder)
+	var crew_rig := Crew.build(crew_holder, Color(0.9, 0.5, 0.1))
+	var crew_parts := crew_holder.find_children("*", "MeshInstance3D", true, false).size()
+	var hip0: float = (crew_rig.hips[0] as Node3D).rotation.x
+	for k in 10:
+		Crew.animate(crew_rig, 0.05, 4.0, false)
+	var walked := absf((crew_rig.hips[0] as Node3D).rotation.x - hip0) > 0.05
+	for k in 30:
+		Crew.animate(crew_rig, 0.05, 0.0, true)
+	_check(crew_parts >= 40 and walked and (crew_rig.shoulders[0] as Node3D).rotation.x > 1.0
+		and Crew.bounds_ok(crew_holder),
+		"each crew member has a full suited body (%d parts) that walks and lifts its arms to carry" % crew_parts)
+	crew_holder.free()
 	for pk in Textures.PHOTO:
 		var ph := Textures.photo(pk)
 		photos_ok = photos_ok and ph.size() == 2 and ph[0].get_width() <= 512 and ph[1].get_width() <= 256
@@ -3921,6 +3935,10 @@ func _selftest() -> void:
 	new_run(BRIEFING_SECONDS)
 	await get_tree().physics_frame
 	print("SELFTEST: %s" % ("PASS" if test_failures == 0 else "%d FAILED" % test_failures))
+	for n in get_tree().root.find_children("*", "", true, false):   # quit with no sound still playing
+		if n is AudioStreamPlayer or n is AudioStreamPlayer3D:
+			n.stop()
+	await get_tree().process_frame
 	get_tree().quit(0 if test_failures == 0 else 1)
 
 
@@ -3973,6 +3991,26 @@ func _shot_monsters() -> void:
 		get_viewport().get_texture().get_image().save_png("%s/monster_%s.png" % [dir, n])
 		s.free()
 		i += 1
+	# Two crew members: one walking, one carrying, in two suit colours.
+	for pose in 2:
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var holder := Node3D.new()
+		add_child(holder)
+		holder.global_position = p.global_position + fwd * 2.2
+		holder.rotation.y = p.rotation.y + PI - 0.6
+		var suit := Color.from_hsv(0.08 + 0.5 * pose, 0.6, 0.8)
+		var crig := Crew.build(holder, suit)
+		var hd := Node3D.new()
+		hd.position.y = 1.6
+		holder.add_child(hd)
+		Crew.helmet(hd, suit)
+		for k2 in 6:
+			Crew.animate(crig, 0.06, 3.5 if pose == 0 else 1.0, pose == 1)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/crew_%d.png" % [dir, pose])
+		holder.free()
 	get_tree().quit(0)
 
 

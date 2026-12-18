@@ -97,6 +97,11 @@ const BITE_PUSH := 7.0
 const BITE_BACK := 0.3        # ..."back to it" means their view is this far from facing it (dot product)
 const HIDE_AFTER := 6.0       # it runs this long after biting or waking, then hides again once nobody is near
 const HIDE_CLEAR := 8.0
+const BASE_GLOW := 0.15        # how much a calm specimen glows in the dark (enough to spot, not a toy)
+## Each species' skin: [Textures.PHOTO kind, copies across a body part, roughness].
+const SKINS := {"skitter": ["hide", 2.0, 0.45], "brute": ["hide", 2.5, 0.85], "sparker": ["metal", 1.5, 0.4],
+	"bloater": ["hide", 1.5, 0.6], "copycat": ["wood", 1.5, 0.7], "burrower": ["hide", 2.5, 0.9],
+	"stalker": ["hide", 3.0, 0.65]}
 const DIG_SPEED := 5.0         # how fast a Burrower moves under the floor (a sprint outruns it)
 const HEAR_RANGE := 16.0      # it hears a running player this far away...
 const LOUD_SPEED := 6.0       # ...when they move faster than this (sprinting; walking or carrying is quiet)
@@ -246,7 +251,14 @@ func _build_creature(size: float) -> void:
 	body_mat.roughness = 0.7
 	body_mat.emission_enabled = true
 	body_mat.emission = spec.color
-	body_mat.emission_energy_multiplier = 0.3
+	body_mat.emission_energy_multiplier = BASE_GLOW
+	# Skin: leathery hide for the animals, scratched metal for the Sparker (a machine), wood
+	# grain for the Copycat's crate mouth. The Glimmer is glass and stays smooth.
+	var sk: Array = SKINS.get(species, [])
+	if not sk.is_empty():
+		Textures.skin(body_mat, String(sk[0]), float(sk[1]))
+		body_mat.roughness = float(sk[2])
+		body_mat.albedo_color = spec.color.lerp(Color(0.32, 0.3, 0.27), 0.28)   # duller, like a living thing
 	rig = Creatures.build(pivot, species, size, body_mat)
 
 
@@ -995,7 +1007,7 @@ func _update_visual() -> void:
 		status = "FROZEN (in the light)"
 	else:
 		body_mat.emission = spec.color
-		body_mat.emission_energy_multiplier = 0.3
+		body_mat.emission_energy_multiplier = BASE_GLOW
 		if held_by.size() > 0:
 			status = "STRUGGLING!"
 	if held_by.size() > 0:

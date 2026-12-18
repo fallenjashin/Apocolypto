@@ -31,6 +31,7 @@ const PHOTO := {
 	"wood": ["fine_grained_wood", 0.9, 0.62, 0.0],
 	"metal": ["rusty_painted_metal", 1.6, 0.55, 0.35],
 	"cloth": ["denim_fabric_03", 0.35, 0.95, 0.0],
+	"hide": ["brown_leather", 0.4, 0.72, 0.0],   # monster skin (see skin())
 }
 ## If a photo file is ever missing, these kinds fall back to the painted-in-code look.
 ## (wood, metal and cloth aren't listed: their own painted versions below take over.)
@@ -227,6 +228,20 @@ static func facade() -> Array:
 	return _tex.facade
 
 
+## Grime for creature skin: dark blotches and streaks, multiplied over the skin colour.
+static func grime() -> Array:
+	if _tex.has("grime"):
+		return _tex.grime
+	var big := _noise(31, 0.012, 4)
+	var fine := _noise(32, 0.09, 3)
+	var rgb := _blank_rgb()
+	for i in SIZE * SIZE:
+		var v := 1.0 - 0.5 * smoothstep(0.5, 0.78, _f(big[i])) - 0.14 * _f(fine[i])
+		_put(rgb, i, Color(v, v * 0.97, v * 0.93))
+	_tex.grime = [_rgb(rgb)]
+	return _tex.grime
+
+
 ## Rust and road dirt for car paint (multiplied by the car's colour).
 static func car_dirt() -> Array:
 	if _tex.has("car"):
@@ -401,6 +416,27 @@ static func photo(kind: String) -> Array:
 
 
 # --- materials ---------------------------------------------------------------
+
+## Puts a photo texture on a monster's body material: grain and bumps laid on in each part's own
+## space (so they move with the creature, not slide over it), `copies` times across a part.
+## The glow that shows its state follows the same grain. Does nothing if the files are missing.
+static func skin(m: StandardMaterial3D, kind: String, copies: float) -> void:
+	var ph := photo(kind)
+	if ph.is_empty():
+		return
+	m.albedo_texture = ph[0]
+	m.emission_texture = ph[0]
+	m.normal_enabled = true
+	m.normal_texture = ph[1]
+	m.normal_scale = 1.0
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = false
+	m.uv1_scale = Vector3.ONE * copies
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.detail_enabled = true   # dark grime on top, so nothing looks freshly painted
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_albedo = grime()[0]
+
 
 static func _std(tex: Array, normal: bool, metres: float, tint: Color, rough: float, metal := 0.0, world := true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

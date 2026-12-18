@@ -28,6 +28,7 @@ was turned into a grey detail map so the game's own colours tint it.
 | textures/fine_grained_wood_* | https://polyhaven.com/a/fine_grained_wood | Rob Tuytel |
 | textures/rusty_painted_metal_* | https://polyhaven.com/a/rusty_painted_metal | Amal Kumar |
 | textures/denim_fabric_03_* | https://polyhaven.com/a/denim_fabric_03 | colormass, Rico Cilliers |
+| textures/brown_leather_* | https://polyhaven.com/a/brown_leather | Rob Tuytel |
 
 ## Poly Haven models (CC0 1.0, public domain)
 

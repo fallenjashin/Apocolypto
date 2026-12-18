@@ -366,3 +366,17 @@ If any of these files goes missing, the surface falls back to the old painted-in
 
 The selftest now counts waits in physics steps instead of wall-clock time, so a busy machine can't
 make a test fail by dropping frames.
+
+## Grittier crew and monster bodies (build 38)
+
+- **Crew:** each player is now a full crew member instead of a capsule: a worn hazmat suit in their
+  colour (woven fabric texture), an olive chest rig with pouches and a radio, reflective tape on the
+  arms, legs and chest, rubber boots and gloves, a belt, two air tanks with a hose on the back, and a
+  hard helmet with a dark visor, a respirator and a headlamp. Arms and legs swing as they walk (worked
+  out from position, so no extra network traffic), and the arms come up when they carry something.
+  You never see your own body, so it can't block your view. Built in scripts/crew.gd.
+- **Monsters:** leathery hide on the animals, scratched metal on the Sparker and wood grain on the
+  Copycat's crate mouth, with bumps from a normal map and dark grime blotches on top. Colours are a
+  little duller and the calm glow is lower, so they read as living things in the dark, not toys.
+  The state glows (stunned, angry, live) still light the whole body.
+- New texture: Brown Leather by Rob Tuytel (Poly Haven, CC0), credited in-game and in assets/LICENSES.md.

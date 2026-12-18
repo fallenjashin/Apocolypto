@@ -27,8 +27,11 @@ var peer_id := 1
 var game: Game
 var head: Node3D
 var cam: Camera3D
-var body_mesh: MeshInstance3D
-var visor: MeshInstance3D
+var body_mesh: Node3D     # the crew body (Crew.build), hidden for your own player
+var visor: Node3D         # the helmet, on the head so it tilts with the view
+var rig := {}
+var _last_pos := Vector3.ZERO
+var _spd := 0.0           # smoothed ground speed of someone else's player, for their walk
 var tag: Label3D
 var charges := MAX_CHARGES
 var prod_cd := 0.0
@@ -59,27 +62,14 @@ func setup(id: int, g: Game) -> void:
 	shape.shape = cap
 	shape.position.y = 0.9
 	add_child(shape)
-	body_mesh = MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.35
-	cm.height = 1.8
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color.from_hsv(fmod(float(id) * 0.618, 1.0), 0.55, 0.95)
-	cm.material = m
-	body_mesh.mesh = cm
-	body_mesh.position.y = 0.9
-	add_child(body_mesh)
+	var suit_c := Color.from_hsv(fmod(float(id) * 0.618, 1.0), 0.6, 0.8)
+	rig = Crew.build(self, suit_c)
+	body_mesh = rig.body
 	head = Node3D.new()
 	head.name = "Head"
 	head.position.y = 1.6
 	add_child(head)
-	visor = MeshInstance3D.new()
-	var vm := BoxMesh.new()
-	vm.size = Vector3(0.5, 0.15, 0.2)
-	vm.material = Level.mat(Color(0.1, 0.1, 0.12))
-	visor.mesh = vm
-	visor.position = Vector3(0, 0, -0.3)
-	head.add_child(visor)
+	visor = Crew.helmet(head, suit_c)
 	cam = Camera3D.new()
 	cam.name = "Cam"
 	cam.fov = 80
@@ -169,6 +159,13 @@ func _process(delta: float) -> void:
 		body_mesh.visible = alive
 		visor.visible = alive
 		tag.visible = alive
+		if alive:   # walk from how far it moved since last frame (no extra network traffic)
+			var d := global_position - _last_pos
+			d.y = 0.0
+			var raw := d.length() / maxf(delta, 0.001) if d.length() < 2.0 else 0.0   # a jump of 2 m is a teleport
+			_spd = lerpf(_spd, raw, 1.0 - exp(-8.0 * delta))   # updates arrive in steps, so smooth them
+			Crew.animate(rig, delta, _spd, game.held_spec_of(peer_id) != null)
+	_last_pos = global_position
 
 
 func _ready() -> void:
