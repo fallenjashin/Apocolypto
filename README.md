@@ -297,6 +297,13 @@ Every monster now has a real body, built in code by `scripts/creatures.gd` (`Cre
 
 A knocked-out monster slumps onto its side, and a hunting one moves faster. The selftest checks that every body has its parts, stands on the floor (the Glimmer floats), fits its collision box and moves its legs. `--shot-monsters` saves a close-up of each one.
 
+## Background sound (build 34)
+Each building now sounds like itself, through `scripts/ambience.gd` (`Ambience`): 12 more CC0 clips in `assets/sounds/ambient/` (298 KB). It's all worked out on each computer from the floor, the power and where you stand, so it adds no network traffic.
+- **A quiet bed for each building**: ventilation in the office tower, fluorescent hum in the hospital, big empty air in the mall, water running through the amusement park's rides.
+- **Rooms make their own noise**: boiler rooms rumble, server rooms, the morgue and the food court have motors running, arcades, the park's control room and the funhouse whir, and the taps drip in every restroom. You hear them only within about 13 m, so a sound tells you which room is behind a wall.
+- **Cut the breaker and the building goes quiet**: the hum and the machines stop and a low rumble is left (the water keeps running), so you can hear when the power is off. They come back with the lights.
+- **Now and then a pipe knocks or a vent gusts** somewhere in the walls, 12 to 22 m away.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.

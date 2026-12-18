@@ -53,6 +53,7 @@ var specimens_root: Node3D
 var player_spawner: MultiplayerSpawner
 var specimen_spawner: MultiplayerSpawner
 var hud: Hud
+var ambience: Ambience   # background sound for the floor you're on
 var in_game := false
 var credits := 0          # the bank: spendable
 var earned_today := 0     # counts toward today's quota
@@ -123,6 +124,10 @@ func _ready() -> void:
 	hud.name = "Hud"
 	hud.game = self
 	add_child(hud)
+	ambience = Ambience.new()
+	ambience.name = "Ambience"
+	ambience.game = self
+	add_child(ambience)
 	hud.host_pressed.connect(host)
 	hud.join_pressed.connect(join)
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -2404,9 +2409,43 @@ func _selftest() -> void:
 	p.global_position = Vector3(bk.pos.x, Floors.EXP_Y + 0.05, bk.pos.z)
 	_check(near_breaker(p.global_position) and room_door_near(p.global_position) == -1 or near_breaker(p.global_position),
 		"standing at the breaker box, E reaches it")
+	ambience.update(0.25)
+	var site_bed: String = Ambience.BEDS[int(Floors.LIST[active_floor].site)]
+	_check(ambience.bed == site_bed, "on the floor you hear the building's own background sound (%s)" % ambience.bed)
+	var taps := 0
+	var machines := 0
+	var rooms_play := true
+	for rs in ambience.rooms:
+		rooms_play = rooms_play and (rs.player as AudioStreamPlayer3D).playing and not (rs.player as AudioStreamPlayer3D).stream_paused
+		if rs.needs_power:
+			machines += 1
+		else:
+			taps += 1
+	_check(taps >= 2 and rooms_play and ambience.rooms.size() <= Ambience.MAX_ROOMS,
+		"rooms make their own noise: taps drip in both restrooms (%d rooms with sound, %d machines)" % [ambience.rooms.size(), machines])
+	var p_was := p.global_position
+	p.global_position = Vector3(0, 0.5, 0)
+	ambience.update(0.25)
+	_check(ambience.bed == "", "up in our building the floor's background sound stops")
+	p.global_position = p_was
+	ambience.update(0.25)
+	var knocks := ambience.shots
+	ambience.distant_knock()
+	_check(ambience.shots == knocks + 1, "now and then a pipe knocks somewhere in the walls")
 	Sfx.last = ""
 	request_breaker.rpc_id(1)
 	_update_light()
+	ambience.update(0.25)
+	var machines_quiet := true
+	var taps_run := true
+	for rs in ambience.rooms:
+		var rp := rs.player as AudioStreamPlayer3D
+		if rs.needs_power:
+			machines_quiet = machines_quiet and rp.stream_paused
+		else:
+			taps_run = taps_run and not rp.stream_paused
+	_check(ambience.bed == (site_bed if Ambience.WET.has(site_bed) else Ambience.DARK) and machines_quiet and taps_run,
+		"with the power off the hum and the machines die away, and only a low rumble and the water are left")
 	_check(not power and not (floor_info.lights[0] as OmniLight3D).visible, "E at the breaker cuts the floor's lights")
 	_check(Sfx.last == "breaker_off", "and you hear the breaker clunk off")
 	p.torch_on = false
@@ -2427,6 +2466,11 @@ func _selftest() -> void:
 	request_breaker.rpc_id(1)
 	_update_light()
 	_check(power and (floor_info.lights[0] as OmniLight3D).visible and hunt_range_for(p) == Specimen.HUNT_RANGE, "E again brings the lights back")
+	ambience.update(0.25)
+	var machines_back := true
+	for rs in ambience.rooms:
+		machines_back = machines_back and not (rs.player as AudioStreamPlayer3D).stream_paused
+	_check(ambience.bed == site_bed and machines_back, "and the hum and the machines come back with them")
 	print("Carts:")
 	for c in carts():
 		c.free()
@@ -3391,6 +3435,32 @@ func _selftest() -> void:
 			snd_bytes += fa.get_length() if fa else 0
 	_check(snd_ok, "every sound loads and is a short clip (under 2 s)")
 	_check(snd_bytes < 500 * 1024, "all the sounds together stay small (%d KB)" % (snd_bytes / 1024))
+	var amb_ok := true
+	var amb_bytes := 0
+	var amb_names: Array = Ambience.BEDS + [Ambience.DARK] + Ambience.ONE_SHOTS
+	for rk in Ambience.ROOMS:
+		amb_names.append(Ambience.ROOMS[rk][0])
+	for an in amb_names:
+		var ast := ambience.stream(an)
+		amb_ok = amb_ok and ast != null and ast.get_length() > 0.2 and (ast.loop != Ambience.ONE_SHOTS.has(an))
+	for an in DirAccess.get_files_at(Ambience.DIR):
+		if an.ends_with(".ogg"):
+			var afa := FileAccess.open(Ambience.DIR + an, FileAccess.READ)
+			amb_bytes += afa.get_length() if afa else 0
+	_check(amb_ok, "every background sound loads, and the loops loop")
+	var loud_ok := true
+	for site_i in 4:
+		var deep_f: int = Floors.site_floors(site_i)[-1]
+		var dplan := Floors.plan_for(deep_f, 777 + site_i)
+		var dcent := Ambience.room_centres(dplan)
+		var n_mach := 0
+		for ri in dplan.rooms.size():
+			var rk: String = dplan.rooms[ri].kind
+			if Ambience.ROOMS.has(rk) and Ambience.ROOMS[rk][1] and dcent.has(ri):
+				n_mach += 1
+		loud_ok = loud_ok and n_mach > 0 and dcent.size() == dplan.rooms.size()
+	_check(loud_ok, "the bottom floor of every building has a machine room you can hear (a boiler at least)")
+	_check(amb_bytes > 0 and amb_bytes < 350 * 1024, "the background sounds stay small (%d KB)" % (amb_bytes / 1024))
 	var voices_ok := true
 	for sp in Specimen.SPECIES:
 		voices_ok = voices_ok and (Specimen.SPECIES[sp].has("cart") or Sfx.VOICES.has(sp))

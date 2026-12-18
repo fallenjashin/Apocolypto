@@ -37,7 +37,7 @@ Downloaded as glTF at 1k, textures then shrunk to 256 px. Real size, in metres.
 
 ## OpenGameArt sounds (CC0 1.0, public domain)
 
-Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). Converted to mono 22 kHz Ogg Vorbis, silence trimmed, peak-normalized; two were shortened (gas_hiss to 1.6 s, spark_zap to 0.7 s).
+Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). Converted to mono 22 kHz Ogg Vorbis, silence trimmed, peak-normalized; two were shortened (gas_hiss to 1.6 s, spark_zap to 0.7 s). The looping background sounds in sounds/ambient/ are kept whole so they loop cleanly (mono, 16 or 22 kHz, not trimmed).
 
 | Files in sounds/ | Asset page | Author |
 |---|---|---|
@@ -47,6 +47,7 @@ Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). C
 | door_open, door_close, torch_click, explosion | https://opengameart.org/content/100-cc0-sfx | rubberduck |
 | door_smash, cart_strap | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | rubberduck |
 | gas_hiss | https://opengameart.org/content/100-cc0-sfx-2 | rubberduck |
+| ambient/ (office_vent, hospital_hum, mall_air, park_water, dark_rumble, boiler, motor, arcade, tap_drip, pipe_knock_1-2, vent_gust) | https://opengameart.org/content/100-cc0-sfx-2 | rubberduck |
 | burrow_dig_1, burrow_dig_2, burrow_erupt, player_hit | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | rubberduck |
 | breaker_on, breaker_off | https://opengameart.org/content/sfx-circuit-breaker | CleytonKauffman |
 | spark_buzz | https://opengameart.org/content/electric-buzz | themightyglider |
