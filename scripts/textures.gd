@@ -465,6 +465,15 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 			gm.metallic = 0.9
 			gm.roughness = 0.08
 			m = gm
+		"clear_glass":
+			# Shop windows you can see through.
+			var cg := StandardMaterial3D.new()
+			cg.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			cg.albedo_color = Color(c.r, c.g, c.b, 0.16)
+			cg.metallic = 0.4
+			cg.roughness = 0.05
+			cg.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m = cg
 		"tire":
 			var tm := StandardMaterial3D.new()
 			tm.albedo_color = Color(0.04, 0.04, 0.045)

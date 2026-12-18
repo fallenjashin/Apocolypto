@@ -2190,6 +2190,83 @@ func _selftest() -> void:
 	_check(basics, "every floor has a men's and a women's restroom and a stairwell")
 	_check(deep_ok, "the deepest floor of each building has its basement rooms (boiler room, morgue, loading dock...)")
 	_check(logic_ok, "standing in the middle of a cell counts as being in that cell")
+	# The mall and the park are laid out like the real thing, not in hallway bands.
+	var mall_ok := true
+	var shops_ok := true
+	var boh_ok := true
+	var park_ok := true
+	var rides_ok := true
+	var decor_ok := true
+	var decor_min := 999
+	var back_kinds := ["restroom_m", "restroom_w", "stairwell", "janitor", "security", "loading_dock", "boiler"]
+	for f in Floors.LIST.size():
+		var site := Floors.site_of(f)
+		if site < 2:
+			continue
+		for sd in 10:
+			var mz := Floors.plan_for(f, sd * 11 + f)
+			var mw: int = mz.w
+			var mh: int = mz.h
+			if site == 2:
+				var cm := FloorPlan.mall_concourse_row(mh)
+				for x in mw:
+					if mz.room[cm * mw + x] != FloorPlan.HALL or mz.room[(cm + 1) * mw + x] != FloorPlan.HALL:
+						mall_ok = false
+				mall_ok = mall_ok and FloorPlan.count_kind(mz, "food_court") == 1 and FloorPlan.count_kind(mz, "department") >= 1
+				for r in mz.rooms:
+					for dd in r.doors:
+						var n: Vector2i = dd[0] + dd[1]
+						if r.zone == "front" and not (n.y >= cm - 1 and n.y <= cm + 2):
+							shops_ok = false
+						if r.zone == "back" and n.y != 0 and n.y != mh - 1:
+							boh_ok = false
+					if r.zone == "front" and r.doors.size() != r.w:
+						shops_ok = false   # an open storefront: a doorway on every cell of frontage
+					if back_kinds.has(r.kind) and r.zone != "back":
+						boh_ok = false
+			else:
+				var pz := FloorPlan.park_plaza(mw, mh)
+				var rides := 0
+				for r in mz.rooms:
+					var sides := {}
+					for dd in r.doors:
+						var n: Vector2i = dd[0] + dd[1]
+						sides[dd[1]] = true
+						if r.zone == "front" and not pz.has_point(n):
+							park_ok = false
+					if r.zone == "ride":
+						rides += 1
+						rides_ok = rides_ok and sides.size() >= 2 and ["funhouse", "haunted_house", "bumper_cars"].has(r.kind)
+					if ["restroom_m", "restroom_w", "first_aid"].has(r.kind) and r.zone != "front":
+						park_ok = false
+					if ["stairwell", "lockers", "boiler"].has(r.kind) and r.zone != "back":
+						park_ok = false
+				rides_ok = rides_ok and rides >= 2
+				for y in range(pz.position.y, pz.end.y):
+					for x in range(pz.position.x, pz.end.x):
+						var ri: int = mz.room[y * mw + x]
+						if ri != FloorPlan.HALL and mz.rooms[ri].zone != "ride":
+							park_ok = false
+			var spots := Attractions.spots(mz)
+			decor_min = mini(decor_min, spots.size())
+			for sp in spots:
+				var c: Vector2i = sp[0]
+				if float(Attractions.RADIUS[sp[1]]) > Attractions.MAX_R:
+					decor_ok = false
+				for cc in [Vector2i(c.x - 1, c.y - 1), Vector2i(c.x, c.y - 1), Vector2i(c.x - 1, c.y), Vector2i(c.x, c.y)]:
+					if mz.room[cc.y * mw + cc.x] != FloorPlan.HALL:
+						decor_ok = false
+	_check(mall_ok and shops_ok, "mall floors have a two-cell-wide concourse with a centre court, a food court and a department store, and every shop opens onto it with a full storefront")
+	_check(boh_ok, "the mall's restrooms, stockrooms, security, boiler room and loading dock are back of house, off the service corridors")
+	_check(park_ok, "park floors have an open midway that the game booths, snack bars, restrooms and first aid all face, with staff rooms backstage")
+	_check(rides_ok, "every park floor has 2+ ride buildings in the midway, each with a separate way in and out")
+	_check(decor_ok and decor_min >= 3, "fountains, kiosks, carousels and the like only stand where four hallway cells meet, clear of spawns and routes (fewest on a floor: %d)" % decor_min)
+	var dec_root := Node3D.new()
+	add_child(dec_root)
+	var mall_pieces := Attractions.decorate(dec_root, Floors.plan_for(Floors.site_floors(2)[0], 5), 0.0)
+	var park_pieces := Attractions.decorate(dec_root, Floors.plan_for(Floors.site_floors(3)[-1], 5), 0.0)
+	_check(mall_pieces > 20 and park_pieces > 40, "the mall concourse and the park midway are built with their decor (%d and %d pieces)" % [mall_pieces, park_pieces])
+	dec_root.free()
 	# A room's strip inside a hallway cell counts as the room, not the hallway.
 	var strip_ok := true
 	for dd in m1.doors:
@@ -3945,6 +4022,7 @@ func _shot_floors() -> void:
 	await _wait(1.0)
 	var p := local_player()
 	time_left = DAY_SECONDS
+	hud.visible = false   # just the floor in these pictures
 	for site in Level.SITES.size():
 		var f: int = Floors.site_floors(site)[0]
 		_build_floor(f, 4242 + f)
@@ -3953,9 +4031,15 @@ func _shot_floors() -> void:
 		_spawn_carts(f)   # parked down the hallway in the first view
 		var plan: Dictionary = floor_info.maze
 		var views: Array = [[Floors.cell_center(Vector2i(0, 0)), Vector3(0, 0, 1)]]
+		# The mall's centre court and the park's carousel, seen from down the concourse or midway.
+		for sp in Attractions.spots(plan):
+			if sp[1] == "fountain" or sp[1] == "carousel":
+				var at := Vector3(sp[0].x * Floors.CELL, Floors.EXP_Y, sp[0].y * Floors.CELL)
+				views.append([at + Vector3(-9.5, 0, 1.5), Vector3(1, 0, -0.15).normalized()])
+				views.append([at + Vector3(7.5, 0, -2.0), Vector3(-1, 0, 0.3).normalized()])
 		var shown := {}
 		for r in plan.rooms:
-			if views.size() >= 4 or shown.has(r.kind):
+			if views.size() >= 5 or shown.has(r.kind):
 				continue
 			shown[r.kind] = true
 			# Stand in the doorway looking into the room.

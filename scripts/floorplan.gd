@@ -56,23 +56,29 @@ const KINDS := {
 	"morgue": {"label": "Morgue", "sizes": ["s", "m"], "floor": Color(0.55, 0.6, 0.62), "fk": "tile", "items": ["drawers", "drawers", "op_table"], "fill": 0.8},
 	# Mall
 	"clothing": {"label": "Clothing Store", "sizes": ["m", "l"], "floor": Color(0.85, 0.8, 0.72), "fk": "wood", "items": ["rack", "rack", "counter", "mirror"], "fill": 0.7},
-	"electronics": {"label": "Electronics Store", "sizes": ["s", "m"], "floor": Color(0.3, 0.32, 0.36), "fk": "tile", "items": ["tv_wall", "display", "counter"], "fill": 0.7},
-	"shoes": {"label": "Shoe Store", "sizes": ["s"], "floor": Color(0.8, 0.72, 0.6), "fk": "wood", "items": ["shoe_wall", "bench", "counter"], "fill": 0.7},
-	"toys": {"label": "Toy Store", "sizes": ["s", "m"], "floor": Color(0.55, 0.75, 0.9), "fk": "tile", "items": ["toy_shelf", "toy_shelf", "counter"], "fill": 0.7},
+	"electronics": {"label": "Electronics Store", "sizes": ["s", "m", "l"], "floor": Color(0.3, 0.32, 0.36), "fk": "tile", "items": ["tv_wall", "display", "counter"], "fill": 0.7},
+	"shoes": {"label": "Shoe Store", "sizes": ["s", "m"], "floor": Color(0.8, 0.72, 0.6), "fk": "wood", "items": ["shoe_wall", "bench", "counter"], "fill": 0.7},
+	"toys": {"label": "Toy Store", "sizes": ["s", "m", "l"], "floor": Color(0.55, 0.75, 0.9), "fk": "tile", "items": ["toy_shelf", "toy_shelf", "counter"], "fill": 0.7},
 	"food_court": {"label": "Food Court", "sizes": ["l"], "floor": Color(0.86, 0.82, 0.74), "fk": "tile", "items": ["food_stall", "cafe_table", "cafe_table", "food_stall"], "fill": 0.8},
 	"cafe": {"label": "Cafe", "sizes": ["s", "m"], "floor": Color(0.55, 0.4, 0.3), "fk": "wood", "items": ["kitchen", "cafe_table", "counter"], "fill": 0.7},
 	"stockroom": {"label": "Stockroom", "sizes": ["s", "m"], "floor": Color(0.4, 0.4, 0.42), "fk": "metal", "items": ["shelf", "crates", "shelf"], "fill": 0.8},
 	"security": {"label": "Security Office", "sizes": ["s"], "floor": Color(0.3, 0.3, 0.33), "fk": "tile", "items": ["monitors", "desk", "locker", "extinguisher"], "fill": 0.7},
 	"loading_dock": {"label": "Loading Dock", "sizes": ["m", "l"], "floor": Color(0.35, 0.35, 0.36), "fk": "asphalt", "items": ["crates", "pallet", "barrel", "crates", "shelf"], "fill": 0.7},
+	"department": {"label": "Department Store", "sizes": ["l"], "floor": Color(0.86, 0.84, 0.8), "fk": "tile", "items": ["rack", "display", "rack", "mirror", "counter", "shoe_wall"], "fill": 0.8},
+	"jewelry": {"label": "Jewelry Store", "sizes": ["m"], "floor": Color(0.25, 0.2, 0.22), "fk": "cloth", "items": ["display", "counter", "mirror", "display"], "fill": 0.7},
+	"books": {"label": "Bookstore", "sizes": ["m", "l"], "floor": Color(0.5, 0.36, 0.26), "fk": "wood", "items": ["bookshelf", "bookshelf", "bench", "bookshelf", "counter"], "fill": 0.8},
 	# Amusement park
 	"arcade": {"label": "Arcade", "sizes": ["m", "l"], "floor": Color(0.2, 0.12, 0.3), "fk": "cloth", "items": ["arcade", "arcade", "arcade", "prize_shelf"], "fill": 0.8},
-	"gift_shop": {"label": "Gift Shop", "sizes": ["s", "m"], "floor": Color(0.9, 0.75, 0.55), "fk": "wood", "items": ["toy_shelf", "rack", "counter"], "fill": 0.7},
-	"snack_bar": {"label": "Snack Bar", "sizes": ["s", "m"], "floor": Color(0.9, 0.55, 0.4), "fk": "tile", "items": ["food_stall", "cafe_table", "vending"], "fill": 0.7},
+	"gift_shop": {"label": "Gift Shop", "sizes": ["s", "m", "l"], "floor": Color(0.9, 0.75, 0.55), "fk": "wood", "items": ["toy_shelf", "rack", "counter"], "fill": 0.7},
+	"snack_bar": {"label": "Snack Bar", "sizes": ["s", "m", "l"], "floor": Color(0.9, 0.55, 0.4), "fk": "tile", "items": ["food_stall", "cafe_table", "vending"], "fill": 0.7},
 	"lockers": {"label": "Staff Lockers", "sizes": ["s"], "floor": Color(0.5, 0.55, 0.6), "fk": "tile", "items": ["locker", "bench", "locker"], "fill": 0.8},
 	"first_aid": {"label": "First Aid", "sizes": ["s"], "floor": Color(0.85, 0.85, 0.88), "fk": "tile", "items": ["bed", "cabinet", "cart", "medkit"], "fill": 0.7},
 	"costumes": {"label": "Costume Storage", "sizes": ["s", "m"], "floor": Color(0.5, 0.35, 0.5), "fk": "wood", "items": ["rack", "rack", "crates"], "fill": 0.8},
 	"control_room": {"label": "Ride Control", "sizes": ["s"], "floor": Color(0.25, 0.25, 0.3), "fk": "metal", "items": ["monitors", "server", "rack"], "fill": 0.8},
 	"funhouse": {"label": "Funhouse", "sizes": ["m", "l"], "floor": Color(0.9, 0.3, 0.5), "fk": "paint", "items": ["mirror", "mirror", "clown"], "fill": 0.7},
+	"game_booth": {"label": "Game Booth", "sizes": ["s", "m"], "floor": Color(0.85, 0.7, 0.3), "fk": "wood", "items": ["prize_shelf", "ring_toss", "prize_shelf", "counter"], "fill": 0.8},
+	"haunted_house": {"label": "Haunted House", "sizes": ["l"], "floor": Color(0.2, 0.16, 0.15), "fk": "wood", "items": ["clown", "curtain", "drawers", "crates", "mirror"], "fill": 0.7},
+	"bumper_cars": {"label": "Bumper Cars", "sizes": ["l"], "floor": Color(0.28, 0.28, 0.34), "fk": "metal", "items": ["bumper_car", "bumper_car", "bench", "bumper_car"], "fill": 0.8},
 }
 
 ## Every floor of a site gets its "must" rooms; the deepest floor also gets its "deep" rooms.
@@ -86,11 +92,38 @@ const SITE_ROOMS := [
 		"pool": ["patient_room", "patient_room", "patient_room", "ward", "ward", "operating", "pharmacy", "waiting", "lab"]},
 	{"name": "Mall", "light": Color(1.0, 0.93, 0.8), "wall": Color(0.88, 0.84, 0.78), "hall": Color(0.78, 0.74, 0.68), "hall_floor": "floor_marble",
 		"must": ["restroom_m", "restroom_w", "stairwell", "janitor", "security"], "deep": ["loading_dock", "boiler"],
-		"pool": ["clothing", "clothing", "electronics", "shoes", "toys", "food_court", "cafe", "stockroom"]},
+		"pool": ["clothing", "clothing", "electronics", "shoes", "toys", "food_court", "cafe", "stockroom"],
+		"front_must": ["food_court", "department"],
+		"front_pool": ["clothing", "clothing", "electronics", "shoes", "toys", "cafe", "jewelry", "books", "shoes", "department"],
+		"back_pool": ["stockroom", "stockroom", "storage"]},
 	{"name": "Amusement park", "light": Color(1.0, 0.8, 0.9), "wall": Color(0.95, 0.8, 0.55), "hall": Color(0.5, 0.3, 0.55),
 		"must": ["restroom_m", "restroom_w", "stairwell", "lockers", "first_aid"], "deep": ["boiler", "control_room"],
-		"pool": ["arcade", "arcade", "gift_shop", "snack_bar", "costumes", "control_room", "funhouse", "funhouse"]},
+		"pool": ["arcade", "arcade", "gift_shop", "snack_bar", "costumes", "control_room", "funhouse", "funhouse"],
+		"ride_pool": ["funhouse", "haunted_house", "bumper_cars"],
+		"front_must": ["restroom_m", "restroom_w", "first_aid", "arcade"],
+		"front_pool": ["game_booth", "game_booth", "snack_bar", "snack_bar", "gift_shop", "arcade"],
+		"back_must": ["stairwell", "lockers", "control_room"],
+		"back_pool": ["costumes", "storage", "lockers"]}
 ]
+
+## Names over shop and attraction doorways (made up, so no real brand appears).
+const NAMES := {
+	"clothing": ["Threadline", "Northbound Outfitters", "Maple & Rye", "Urban Loom", "Kestrel Apparel"],
+	"electronics": ["Voltway", "PixelPoint", "Circuit Hub", "Ampere"],
+	"shoes": ["Stride Shoes", "Sole Street", "Footnote", "Laced Up"],
+	"toys": ["Toy Harbor", "Blocks & Bears", "Wind-Up Toys"],
+	"cafe": ["Copper Kettle Cafe", "Bean There", "Morning Crumb"],
+	"jewelry": ["Gilded Lane", "Facet Jewelers", "Silver Fern"],
+	"books": ["Dog-Ear Books", "Chapter & Verse", "Second Story Books"],
+	"department": ["Hartwell & Reed", "Mercer's", "Calloway's"],
+	"game_booth": ["Ring Toss", "Balloon Darts", "Water Race", "Milk Bottle Toss", "Duck Pond", "High Striker"],
+	"snack_bar": ["Corn Dog Corner", "Funnel Cake Co.", "Sno-Cone Shack", "Pretzel Stop", "Lemonade Stand", "Cotton Candy Hut"],
+	"gift_shop": ["Souvenir Stop", "Wonder Gifts", "Keepsake Corner", "The Prize Chest"],
+	"arcade": ["Galaxy Arcade", "Pixel Palace", "Token Town"],
+	"haunted_house": ["Haunted Hollow", "Grimwood Manor"],
+	"funhouse": ["Mirror Maze", "Topsy Turvy Funhouse"],
+	"bumper_cars": ["Bumper Cars"],
+}
 
 
 static func size_class(area: int) -> String:
@@ -109,6 +142,8 @@ static func hall_rows(h: int) -> Array[int]:
 
 
 ## Grows the plan. `site` picks the room set, `deepest` adds the basement rooms.
+## The office tower and hospital use hallway bands; the mall and the park have their own
+## real-world layouts (see _generate_mall and _generate_park).
 static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
@@ -119,21 +154,26 @@ static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -
 	s.resize(w * h)
 	room.resize(w * h)
 	room.fill(-2)
+	var plan := {"w": w, "h": h, "e": e, "s": s, "room": room, "rooms": [], "doors": [], "site": site}
+	if site == 2:
+		_generate_mall(plan, rng, deepest)
+	elif site == 3:
+		_generate_park(plan, rng, deepest)
+	else:
+		_generate_bands(plan, rng, deepest)
+	_subtiles(plan)
+	return plan
+
+
+static func _generate_bands(plan: Dictionary, rng: RandomNumberGenerator, deepest: bool) -> void:
+	var w: int = plan.w
+	var h: int = plan.h
 	var rows := hall_rows(h)
 	for y in h:
 		for x in w:
 			if x == 0 or x == w - 1 or rows.has(y):
-				room[y * w + x] = HALL
-	# Hallways are open to each other.
-	for y in h:
-		for x in w:
-			if room[y * w + x] != HALL:
-				continue
-			if x < w - 1 and room[y * w + x + 1] == HALL:
-				e[y * w + x] = 1
-			if y < h - 1 and room[(y + 1) * w + x] == HALL:
-				s[y * w + x] = 1
-	var plan := {"w": w, "h": h, "e": e, "s": s, "room": room, "rooms": [], "doors": [], "site": site}
+				plan.room[y * w + x] = HALL
+	_link_halls(plan)
 	# Bands of 1 or 2 rows between hallways get cut into rooms, west to east.
 	var y := 0
 	while y < h:
@@ -160,8 +200,320 @@ static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -
 				_add_doors(plan, i, rng)
 			x += rw
 	_assign_kinds(plan, rng, deepest)
-	_subtiles(plan)
-	return plan
+
+
+## Hallway cells are open to each other.
+static func _link_halls(plan: Dictionary) -> void:
+	var w: int = plan.w
+	var h: int = plan.h
+	for y in h:
+		for x in w:
+			if plan.room[y * w + x] != HALL:
+				continue
+			if x < w - 1 and plan.room[y * w + x + 1] == HALL:
+				plan.e[y * w + x] = 1
+			if y < h - 1 and plan.room[(y + 1) * w + x] == HALL:
+				plan.s[y * w + x] = 1
+
+
+# --- The mall ------------------------------------------------------------------
+## Laid out like a real enclosed mall: a wide public concourse runs east-west through the
+## middle and opens into a centre court. Shops line both sides with open storefronts (a
+## doorway on every cell of frontage). Behind the shops is the back of house: restrooms,
+## stockrooms, the janitor, security, the boiler room and the loading dock, all opening onto
+## the service corridors that ring the building (where the freight elevator lets the crew out).
+static func _generate_mall(plan: Dictionary, rng: RandomNumberGenerator, deepest: bool) -> void:
+	var w: int = plan.w
+	var h: int = plan.h
+	var cm := mall_concourse_row(h)
+	var cx := w / 2 - 1
+	for y in h:
+		for x in w:
+			var hall := x == 0 or x == w - 1 or y == 0 or y == h - 1 or y == cm or y == cm + 1
+			if (x == cx or x == cx + 1) and (y == cm - 1 or y == cm + 2):
+				hall = true   # the centre court
+			if hall:
+				plan.room[y * w + x] = HALL
+	_link_halls(plan)
+	var front: Array[int] = []
+	var back: Array[int] = []
+	_mall_band(plan, rng, 1, cm - 1, true, cx, front, back)
+	_mall_band(plan, rng, cm + 2, h - 2, false, cx, front, back)
+	var sr: Dictionary = SITE_ROOMS[2]
+	var back_wanted: Array = sr.must.duplicate()
+	if deepest:
+		back_wanted.append_array(sr.deep)
+	_assign(plan, front, sr.front_must, sr.front_pool, rng)
+	_assign(plan, back, back_wanted, sr.back_pool, rng)
+
+
+## The first concourse row (the concourse is this row and the next).
+static func mall_concourse_row(h: int) -> int:
+	return h / 2 - 1
+
+
+## One side of the concourse, rows y0..y1. `north`: the concourse is south of the band.
+static func _mall_band(plan: Dictionary, rng: RandomNumberGenerator, y0: int, y1: int, north: bool, cx: int,
+		front: Array[int], back: Array[int]) -> void:
+	var w: int = plan.w
+	var band_h := y1 - y0 + 1
+	var shop_d := mini(3, band_h - 1)
+	var boh_d := band_h - shop_d
+	var boh_y := y0 if north else y1 - boh_d + 1
+	var shop_y := y0 + boh_d if north else y0
+	var face := Vector2i(0, 1) if north else Vector2i(0, -1)
+	# Shops, cut west to east. Beside the centre court the shops are one row shallower.
+	for seg in [[1, cx - 1, false], [cx, cx + 1, true], [cx + 2, w - 2, false]]:
+		var x: int = seg[0]
+		var x1: int = seg[1]
+		var court: bool = seg[2]
+		var sy := shop_y
+		var sd := shop_d
+		if court:
+			sd -= 1
+			if not north:
+				sy += 1
+		while x <= x1:
+			var rw := (x1 - x + 1) if court else mini(x1 - x + 1, [1, 2, 2, 3][rng.randi_range(0, 3)])
+			var i := _add_room(plan, x, sy, rw, sd)
+			plan.rooms[i]["zone"] = "front"
+			_open_side(plan, i, face)
+			front.append(i)
+			x += rw
+	# Back of house along the service corridor.
+	var x := 1
+	while x <= w - 2:
+		var rw := mini(w - 1 - x, [1, 1, 1, 2, 3][rng.randi_range(0, 4)])
+		var i := _add_room(plan, x, boh_y, rw, boh_d)
+		plan.rooms[i]["zone"] = "back"
+		_add_doors_facing(plan, i, -face, rng)
+		back.append(i)
+		x += rw
+
+
+# --- The amusement park --------------------------------------------------------
+## Laid out like a real indoor theme park: a big open midway in the middle with the rides
+## (carousel, teacups) standing in it, ride buildings (funhouse, haunted house, bumper cars)
+## as islands with an entrance and an exit, and game booths, snack bars, the arcade, gift
+## shop, restrooms and first aid facing the midway around its edge. Backstage rooms (staff
+## lockers, ride control, costumes, the boiler room, the stairwell) open onto the service
+## path that rings the building.
+static func _generate_park(plan: Dictionary, rng: RandomNumberGenerator, deepest: bool) -> void:
+	var w: int = plan.w
+	var h: int = plan.h
+	var pz := park_plaza(w, h)
+	for y in h:
+		for x in w:
+			if x == 0 or x == w - 1 or y == 0 or y == h - 1 or pz.has_point(Vector2i(x, y)):
+				plan.room[y * w + x] = HALL
+	# Guest entrances: a walkway from the service path into the midway on each side.
+	for c in park_gates(w, h):
+		plan.room[c.y * w + c.x] = HALL
+	# Ride buildings stand in the plaza: one row of 2x2 islands near its north edge, centred.
+	var pw := pz.size.x
+	var k := (pw - 1) / 3
+	var off := (pw - (3 * k - 1)) / 2
+	var iy := pz.position.y + 1
+	var islands: Array = []
+	for j in k:
+		var ix := pz.position.x + off + j * 3
+		for yy in range(iy, iy + 2):
+			for xx in range(ix, ix + 2):
+				plan.room[yy * w + xx] = -2
+		islands.append(Vector2i(ix, iy))
+	_link_halls(plan)
+	var front: Array[int] = []
+	var back: Array[int] = []
+	var rides: Array[int] = []
+	for c in islands:
+		var i := _add_room(plan, c.x, c.y, 2, 2)
+		plan.rooms[i]["zone"] = "ride"
+		# A way in and a separate way out, on opposite sides.
+		_add_doors_facing(plan, i, Vector2i(0, -1), rng)
+		_add_doors_facing(plan, i, Vector2i(0, 1), rng)
+		rides.append(i)
+	var px0 := pz.position.x
+	var px1 := pz.end.x - 1
+	var py0 := pz.position.y
+	var py1 := pz.end.y - 1
+	# North and south: attractions facing the plaza, backstage behind them.
+	for north in [true, false]:
+		var ay: int = 2 if north else py1 + 1
+		var by: int = 1 if north else h - 2
+		var face := Vector2i(0, 1) if north else Vector2i(0, -1)
+		var gx := w / 2
+		for seg in [[px0, gx - 1], [gx + 1, px1]]:
+			var x: int = seg[0]
+			while x <= seg[1]:
+				var rw := mini(seg[1] - x + 1, [1, 1, 2, 2, 3][rng.randi_range(0, 4)])
+				var i := _add_room(plan, x, ay, rw, 2)
+				plan.rooms[i]["zone"] = "front"
+				_open_side(plan, i, face)
+				front.append(i)
+				x += rw
+		for seg in [[1, gx - 1], [gx + 1, w - 2]]:
+			var x: int = seg[0]
+			while x <= seg[1]:
+				var rw := mini(seg[1] - x + 1, [1, 1, 1, 2, 3][rng.randi_range(0, 4)])
+				var i := _add_room(plan, x, by, rw, 1)
+				plan.rooms[i]["zone"] = "back"
+				_add_doors_facing(plan, i, -face, rng)
+				back.append(i)
+				x += rw
+	# West and east: two cells deep, one row per room. Rooms beside the plaza face it; the
+	# corner rooms open onto the service path instead.
+	for west in [true, false]:
+		var x0: int = 1 if west else w - 3
+		var inner := Vector2i(1, 0) if west else Vector2i(-1, 0)
+		var y := 2
+		while y <= h - 3:
+			if _is_hall(plan, Vector2i(x0, y)):
+				y += 1
+				continue   # a gate walkway
+			var i := _add_room(plan, x0, y, 2, 1)
+			if y >= py0 and y <= py1:
+				plan.rooms[i]["zone"] = "front"
+				_open_side(plan, i, inner)
+				front.append(i)
+			else:
+				plan.rooms[i]["zone"] = "back"
+				_add_doors_facing(plan, i, -inner, rng)
+				back.append(i)
+			y += 1
+	var sr: Dictionary = SITE_ROOMS[3]
+	var back_wanted: Array = sr.back_must.duplicate()
+	if deepest:
+		back_wanted.append_array(sr.deep)
+	_assign(plan, rides, [], sr.ride_pool, rng, true)
+	_assign(plan, front, sr.front_must, sr.front_pool, rng)
+	_assign(plan, back, back_wanted, sr.back_pool, rng)
+
+
+## The walkways from the service path into the midway: through the middle of the north and
+## south sides, and the west and east sides one row in from the north and south corners.
+static func park_gates(w: int, h: int) -> Array[Vector2i]:
+	var pz := park_plaza(w, h)
+	var gx := w / 2
+	var out: Array[Vector2i] = []
+	for y in range(1, pz.position.y):
+		out.append(Vector2i(gx, y))
+	for y in range(pz.end.y, h - 1):
+		out.append(Vector2i(gx, y))
+	var wy := pz.position.y + pz.size.y / 2
+	for x in range(1, pz.position.x):
+		out.append(Vector2i(x, wy))
+	for x in range(pz.end.x, w - 1):
+		out.append(Vector2i(x, wy))
+	return out
+
+
+## The open midway: a rectangle of hallway cells in the middle of a park floor.
+static func park_plaza(w: int, h: int) -> Rect2i:
+	return Rect2i(3, 4, w - 6, h - 8)
+
+
+## A doorway on every cell of the room's side `d` that faces a hallway (an open storefront).
+static func _open_side(plan: Dictionary, i: int, d: Vector2i) -> void:
+	for c in _side_cells(plan, i, d):
+		_open_door(plan, i, c, d)
+
+
+## One doorway on side `d` (sometimes two), on a random cell that faces a hallway.
+static func _add_doors_facing(plan: Dictionary, i: int, d: Vector2i, rng: RandomNumberGenerator) -> void:
+	var opts := _side_cells(plan, i, d)
+	if opts.is_empty():
+		_add_doors(plan, i, rng)   # never happens with our layouts, but stay safe
+		return
+	var first: Vector2i = opts[rng.randi_range(0, opts.size() - 1)]
+	_open_door(plan, i, first, d)
+	if opts.size() > 1 and rng.randf() < SECOND_DOOR:
+		opts.erase(first)
+		_open_door(plan, i, opts[rng.randi_range(0, opts.size() - 1)], d)
+
+
+## The room's cells on side `d` whose neighbour that way is a hallway.
+static func _side_cells(plan: Dictionary, i: int, d: Vector2i) -> Array[Vector2i]:
+	var r: Dictionary = plan.rooms[i]
+	var out: Array[Vector2i] = []
+	for yy in range(r.y, r.y + r.h):
+		for xx in range(r.x, r.x + r.w):
+			var c := Vector2i(xx, yy)
+			var n := c + d
+			if n.x >= r.x and n.x < r.x + r.w and n.y >= r.y and n.y < r.y + r.h:
+				continue   # still inside the room
+			if _is_hall(plan, n):
+				out.append(c)
+	return out
+
+
+## Gives each room in `ids` a kind: first the `wanted` kinds (each to the best-sized room,
+## or the smallest one left), then kinds from `pool` that fit. `unique`: no repeats from the
+## pool while there are unused kinds. Shop names come from NAMES.
+static func _assign(plan: Dictionary, ids: Array[int], wanted: Array, pool: Array, rng: RandomNumberGenerator, unique := false) -> void:
+	var free: Array[int] = ids.duplicate()
+	for i in range(free.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t := free[i]
+		free[i] = free[j]
+		free[j] = t
+	for kind in wanted:
+		if free.is_empty():
+			break
+		# Big kinds (food court, department store) take the biggest room that fits, small kinds the smallest.
+		var big: bool = KINDS[kind].sizes.has("l")
+		var pick := -1
+		for i in free:
+			var r: Dictionary = plan.rooms[i]
+			if not KINDS[kind].sizes.has(size_class(r.w * r.h)):
+				continue
+			var area: int = r.w * r.h
+			var best_area: int = plan.rooms[pick].w * plan.rooms[pick].h if pick >= 0 else 0
+			if pick < 0 or (big and area > best_area) or (not big and area < best_area):
+				pick = i
+		if pick < 0:
+			pick = free[0]
+			for i in free:
+				if plan.rooms[i].w * plan.rooms[i].h < plan.rooms[pick].w * plan.rooms[pick].h:
+					pick = i
+		_set_kind(plan, pick, kind, rng)
+		free.erase(pick)
+	# Then the pool, spreading the kinds out: a room takes one of the least used kinds that fit.
+	var used := {}
+	for i in ids:
+		if not free.has(i):
+			used[plan.rooms[i].kind] = int(used.get(plan.rooms[i].kind, 0)) + 1
+	for i in free:
+		var r: Dictionary = plan.rooms[i]
+		var fits: Array = []
+		var least := 1 << 30
+		for kind in pool:
+			if KINDS[kind].sizes.has(size_class(r.w * r.h)):
+				least = mini(least, int(used.get(kind, 0)))
+		for kind in pool:
+			if KINDS[kind].sizes.has(size_class(r.w * r.h)) and int(used.get(kind, 0)) <= (0 if unique else least):
+				fits.append(kind)
+		if fits.is_empty():
+			for kind in pool:
+				if KINDS[kind].sizes.has(size_class(r.w * r.h)):
+					fits.append(kind)
+		var kind: String = fits[rng.randi_range(0, fits.size() - 1)] if not fits.is_empty() else "storage"
+		used[kind] = int(used.get(kind, 0)) + 1
+		_set_kind(plan, i, kind, rng)
+
+
+static func _set_kind(plan: Dictionary, i: int, kind: String, rng: RandomNumberGenerator) -> void:
+	plan.rooms[i].kind = kind
+	if NAMES.has(kind):
+		var names: Array = NAMES[kind]
+		# No two shops on a floor share a name while the list lasts.
+		var taken := {}
+		for r in plan.rooms:
+			if r.has("name"):
+				taken[r.name] = true
+		var left := names.filter(func(n): return not taken.has(n))
+		if left.is_empty():
+			left = names
+		plan.rooms[i]["name"] = left[rng.randi_range(0, left.size() - 1)]
 
 
 static func _add_room(plan: Dictionary, x0: int, y0: int, rw: int, rh: int) -> int:
@@ -352,7 +704,8 @@ static func door_line(plan: Dictionary, c: Vector2i, d: Vector2i) -> Dictionary:
 
 
 static func room_label(plan: Dictionary, i: int) -> String:
-	return KINDS[plan.rooms[i].kind].label
+	var r: Dictionary = plan.rooms[i]
+	return String(r.name) if r.has("name") else String(KINDS[r.kind].label)
 
 
 ## How many rooms of a kind a plan has.
@@ -382,6 +735,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 		for k in 2:
 			door_edges["%s:%d:%d" % ["v" if dl.vertical else "h", dl.line, dl.a + k]] = true
 	# Collect wall edges: between two different non-solid regions, or a non-solid region and the outside.
+	var fronts: Array = []   # shop window edges: [vertical, line, along, room]
 	var vert := {}   # line -> PackedByteArray of edges along z
 	var horz := {}
 	for sy in sh:
@@ -391,6 +745,10 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			if sx == 0 and sy < SUB:
 				continue   # the elevator cab supplies this wall
 			if _wall_between(a, b) and not door_edges.has("v:%d:%d" % [sx, sy]):
+				var shop := _storefront(plan, a, b)
+				if shop >= 0:
+					fronts.append([true, sx, sy, shop])
+					continue
 				if not vert.has(sx):
 					vert[sx] = PackedByteArray()
 					vert[sx].resize(sh)
@@ -400,6 +758,10 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var a := region_at(plan, sx, sy - 1)
 			var b := region_at(plan, sx, sy)
 			if _wall_between(a, b) and not door_edges.has("h:%d:%d" % [sy, sx]):
+				var shop := _storefront(plan, a, b)
+				if shop >= 0:
+					fronts.append([false, sy, sx, shop])
+					continue
 				if not horz.has(sy):
 					horz[sy] = PackedByteArray()
 					horz[sy].resize(sw)
@@ -434,6 +796,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var x1 := k * ST
 			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc, true, Vector3.ZERO, 0.0, "plaster")
 			walls += 1
+	walls += _build_storefronts(root, plan, fronts, y0, wall_h, wall_t, wc)
 	# Solid filler (the thick outer wall behind hallways), merged along rows.
 	for sy in sh:
 		var k := 0
@@ -493,7 +856,73 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				fk = String(FLOOR_SURFACE.get(kd.fk, kd.fk))
 			Level.box(root, Vector3((start + k) * ST / 2, y0 + 0.015, (sy + 0.5) * ST), Vector3((k - start) * ST, 0.03, ST), col, false, Vector3.ZERO, 0.0, fk)
 	var fur := _furnish(root, plan, y0, door_edges, seed_v)
-	return {"walls": walls, "props": fur.placed, "signs": signs, "doors": doors, "breaker": fur.breaker}
+	var decor := Attractions.decorate(root, plan, y0)
+	return {"walls": walls, "props": fur.placed, "signs": signs, "doors": doors, "breaker": fur.breaker, "decor": decor}
+
+
+## In the mall and the park a shop's wall onto the public space is a shop window: the room
+## index if the edge between regions a and b is one, else -1.
+static func _storefront(plan: Dictionary, a: int, b: int) -> int:
+	if int(plan.site) < 2:
+		return -1
+	var r := b if a == HALL else (a if b == HALL else -1)
+	if r < 0 or String(plan.rooms[r].get("zone", "")) != "front":
+		return -1
+	return r
+
+
+## Shop windows: a kick plate, clear glass between slim frames, and a coloured sign band up
+## to the ceiling. One invisible solid box per run keeps them as solid as a wall.
+static func _build_storefronts(root: Node3D, plan: Dictionary, fronts: Array, y0: float, wall_h: float,
+		wall_t: float, wc: Color) -> int:
+	# Merge neighbouring edges on the same line of the same shop into runs.
+	var runs := {}
+	for f in fronts:
+		var key := "%s:%d:%d" % ["v" if f[0] else "h", f[1], f[3]]
+		if not runs.has(key):
+			runs[key] = []
+		runs[key].append(int(f[2]))
+	var n := 0
+	var glass_h := 2.1
+	var base_h := 0.45
+	for key in runs:
+		var parts: PackedStringArray = String(key).split(":")
+		var vertical := parts[0] == "v"
+		var line := int(parts[1])
+		var shop := int(parts[2])
+		var band: Color = (Props.BRIGHT[shop % Props.BRIGHT.size()] as Color).darkened(0.35)
+		var list: Array = runs[key]
+		list.sort()
+		var k := 0
+		while k < list.size():
+			var start: int = list[k]
+			var end := start
+			while k + 1 < list.size() and list[k + 1] == end + 1:
+				k += 1
+				end = list[k]
+			k += 1
+			var a0 := start * ST
+			var a1 := (end + 1) * ST
+			var mid := (a0 + a1) / 2
+			var length := a1 - a0
+			var ln := line * ST
+			var at := func(along: float, y: float) -> Vector3:
+				return Vector3(ln, y, along) if vertical else Vector3(along, y, ln)
+			var sz := func(len_: float, hgt: float, thick: float) -> Vector3:
+				return Vector3(thick, hgt, len_) if vertical else Vector3(len_, hgt, thick)
+			Props._solid_only(root, at.call(mid, y0 + wall_h / 2), sz.call(length + wall_t, wall_h, wall_t), 0.0)
+			Level.box(root, at.call(mid, y0 + base_h / 2), sz.call(length, base_h, wall_t + 0.04), Color(0.2, 0.2, 0.22), false, Vector3.ZERO, 0.0, "metal")
+			Level.box(root, at.call(mid, y0 + base_h + glass_h / 2), sz.call(length, glass_h, 0.03), Color(0.75, 0.85, 0.9), false, Vector3.ZERO, 0.0, "clear_glass")
+			var top := base_h + glass_h
+			Level.box(root, at.call(mid, y0 + top + (wall_h - top) / 2), sz.call(length + wall_t, wall_h - top, wall_t + 0.06), band, false, Vector3.ZERO, 0.0, "paint")
+			n += 4
+			# Mullions at each end and every 1.5 m between.
+			var m := a0
+			while m <= a1 + 0.01:
+				Level.box(root, at.call(m, y0 + base_h + glass_h / 2), sz.call(0.06, glass_h, wall_t + 0.03), Color(0.15, 0.15, 0.17), false, Vector3.ZERO, 0.0, "metal")
+				m += ST
+				n += 1
+	return n
 
 
 ## A door leaf that swings on a hinge at one side of the doorway. Open (the default) it lies

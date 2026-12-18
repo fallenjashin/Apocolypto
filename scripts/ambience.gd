@@ -26,6 +26,8 @@ const ROOMS := {
 	"arcade": ["arcade", true],
 	"control_room": ["arcade", true],
 	"funhouse": ["arcade", true],
+	"bumper_cars": ["arcade", true],
+	"haunted_house": ["motor", true],
 	"restroom_m": ["tap_drip", false],
 	"restroom_w": ["tap_drip", false],
 }

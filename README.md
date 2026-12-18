@@ -307,6 +307,12 @@ Each building now sounds like itself, through `scripts/ambience.gd` (`Ambience`)
 ## Real furniture (build 35)
 Six more CC0 models from Poly Haven replace the boxes for the most common furniture: metal office desks with a chair, worn wooden bookshelves, steel storage shelves, sofas, benches and conference tables with chairs. The solid collision boxes were resized to each model, so what you bump into is what you see. Textures are shrunk to 256 px (1.3 MB for all six). `--shot-props` saves a close-up of each modelled item.
 
+## Real mall and park layouts (build 36)
+The mall and the amusement park no longer use the office-style hallway bands (`FloorPlan._generate_mall`, `_generate_park`).
+- **Mall:** a two-cell-wide public concourse runs through the middle and opens into a centre court with a fountain, planters, benches, kiosks and directory signs, under skylights. Shops line both sides with open storefronts (a doorway on every cell of frontage, glass shop windows and a coloured sign band). Each floor has a food court and a department store. Restrooms, stockrooms, security, the janitor, the boiler room and the loading dock are back of house, off the service corridors that ring the building and meet the freight elevator.
+- **Park:** an open midway in the middle with a carousel, teacups, ticket booths, lamp posts and snack carts, ride buildings standing in it (funhouse, haunted house, bumper cars, each with a way in and a way out), and game booths, snack bars, the arcade, gift shops, restrooms and first aid facing it. Staff lockers, ride control, costumes, the boiler room and the stairwell are backstage on the service path, with a walkway into the midway on each side.
+- Shops and attractions have made-up names over their doorways (no real brands). Free-standing decor (`scripts/attractions.gd`) only stands where four hallway cells meet, so it never blocks a spawn spot or a route.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
