@@ -264,14 +264,20 @@ The mazes are gone. Every floor is now laid out like a real building.
 ## Credits screen (build 29)
 - A Credits button on the title screen and in the Esc menu opens a scrolling list of who made what, where it came from and its license, ending with the Godot Engine's MIT license text. Esc backs out of it.
 - The list lives in scripts/credits.gd. Every file put under assets/ must have an entry there with its author, source and license, or the selftest fails. So nothing downloaded can ship uncredited.
-- No downloaded assets yet: this build environment can't reach the free asset sites (Kenney, Poly Haven), so every model, texture and sound is still made in code.
+- Build 30 added the first downloaded assets (Poly Haven textures, below), each with its own entry.
+
+## Photo textures (build 30)
+- Eight CC0 textures from Poly Haven (https://polyhaven.com) now cover the surfaces you look at most: tile floors (`floor_tile`), mall hallways (`floor_marble`), wood floors (`floor_wood`), carpet (`floor_carpet`), stairwell and boiler room floors (`floor_metal`), inside walls (`plaster`), streets (`asphalt`) and sidewalks (`sidewalk`).
+- Each one is a 512 px grey detail map plus a 256 px normal map, so the game's room colours still tint them (a pale green hospital ward, a purple arcade). In the game they take about 2 MB, GPU-compressed with mipmaps (see the `.import` files).
+- `Textures.PHOTO` lists them. Room floors map through `FloorPlan.FLOOR_SURFACE`, so props (desks, sofas, sinks) keep their own looks. If a file is ever missing, the surface falls back to the painted-in-code texture.
+- Sources, authors and licenses: the Credits screen, `scripts/credits.gd` and `assets/LICENSES.md`.
 
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
 2. Proximity voice chat.
 3. The infestation climbing the floors, and the rooftop last stand.
-4. Real art, only after the rest feels good.
+4. More real art: models for the monsters and props, and real sounds.
 
 ## Textures (build 15)
 Everything is still built in code: no image files. `scripts/textures.gd` (`Textures`) generates tileable noise textures at startup (about 0.75 s) for asphalt, sidewalk slabs, gravel roofs, tile floors, car paint/glass/tyres, rusty metal and the cracked glowing rock.

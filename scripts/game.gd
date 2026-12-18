@@ -3227,6 +3227,20 @@ func _selftest() -> void:
 			glass += 1
 	_check(glass > 100 and glass < Textures.SIZE * 2 - 100, "the building texture has both windows and wall")
 	_check(Textures.surface("", Color(0.5, 0.5, 0.5)).albedo_texture != null and Textures.surface("facade:3", Color(0.2, 0.2, 0.2)) is ShaderMaterial, "plain surfaces get a texture and buildings get the window shader")
+	var photos_ok := true
+	for pk in Textures.PHOTO:
+		var ph := Textures.photo(pk)
+		photos_ok = photos_ok and ph.size() == 2 and ph[0].get_width() <= 512 and ph[1].get_width() <= 256
+	_check(photos_ok, "every Poly Haven texture loads and stays small (512 px colour, 256 px normal)")
+	var tile_m: StandardMaterial3D = Textures.surface("floor_tile", Color(0.7, 0.8, 0.8))
+	_check(tile_m.albedo_texture == Textures.photo("floor_tile")[0] and tile_m.normal_enabled, "tile floors use the photo texture, tinted by the room's colour")
+	var floors_ok := true
+	for rk in FloorPlan.KINDS:
+		var fk := String(FloorPlan.FLOOR_SURFACE.get(FloorPlan.KINDS[rk].fk, FloorPlan.KINDS[rk].fk))
+		floors_ok = floors_ok and (Textures.PHOTO.has(fk) or fk == "paint")   # the funhouse floor is glossy paint
+	for sr in FloorPlan.SITE_ROOMS:
+		floors_ok = floors_ok and Textures.PHOTO.has(String(sr.get("hall_floor", "floor_tile")))
+	_check(floors_ok, "every room and hallway floor has a photo surface (the funhouse keeps its glossy paint)")
 	_check(not (Textures.surface("", Color.RED, 2.0) as StandardMaterial3D).albedo_texture, "glowing things stay plain and bright")
 	var rm := Textures.rock_mesh(10.0, 3, 0.3)
 	var rmin := 1e9
@@ -3568,6 +3582,7 @@ func _selftest() -> void:
 	tick_run(0.1)
 	await get_tree().physics_frame
 	var dn_intro := get_node_or_null("Intro")
+	hud._refresh_broadcast()   # the HUD redraws on idle frames; don't depend on one landing first
 	_check(phase == Phase.BRIEFING and phase_t > BRIEFING_SECONDS and dn_rest.evening_t >= 0.0 and dn_intro != null and not hud.bc_root.visible,
 		"when the broadcast ends the asteroid comes and the day-one countdown starts")
 	if dn_intro != null:

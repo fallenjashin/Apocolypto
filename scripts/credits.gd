@@ -11,6 +11,30 @@ const ASSET_DIR := "res://assets"
 const ENTRIES := [
 	{"what": "Godot Engine", "author": "Juan Linietsky, Ariel Manzur and the Godot Engine contributors",
 		"source": "https://godotengine.org", "license": "MIT (full text below)", "files": []},
+	{"what": "Grey Plaster texture (inside walls)", "author": "Rob Tuytel",
+		"source": "https://polyhaven.com/a/grey_plaster", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/grey_plaster_albedo.jpg", "textures/grey_plaster_normal.jpg"]},
+	{"what": "Interior Tiles texture (hallway and room tile floors)", "author": "Charlotte Baglioni",
+		"source": "https://polyhaven.com/a/interior_tiles", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/interior_tiles_albedo.jpg", "textures/interior_tiles_normal.jpg"]},
+	{"what": "Marble 01 texture (mall hallways)", "author": "Rob Tuytel",
+		"source": "https://polyhaven.com/a/marble_01", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/marble_01_albedo.jpg", "textures/marble_01_normal.jpg"]},
+	{"what": "Laminate Floor 02 texture (wood floors)", "author": "Dario Barresi and Charlotte Baglioni",
+		"source": "https://polyhaven.com/a/laminate_floor_02", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/laminate_floor_02_albedo.jpg", "textures/laminate_floor_02_normal.jpg"]},
+	{"what": "Dirty Carpet texture (carpeted floors)", "author": "Rohit Seervi",
+		"source": "https://polyhaven.com/a/dirty_carpet", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/dirty_carpet_albedo.jpg", "textures/dirty_carpet_normal.jpg"]},
+	{"what": "Metal Plate texture (stairwell and boiler room floors)", "author": "Rob Tuytel",
+		"source": "https://polyhaven.com/a/metal_plate", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/metal_plate_albedo.jpg", "textures/metal_plate_normal.jpg"]},
+	{"what": "Asphalt 02 texture (streets)", "author": "Rob Tuytel",
+		"source": "https://polyhaven.com/a/asphalt_02", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/asphalt_02_albedo.jpg", "textures/asphalt_02_normal.jpg"]},
+	{"what": "Concrete Tiles texture (sidewalks)", "author": "Dimitrios Savva",
+		"source": "https://polyhaven.com/a/concrete_tiles", "license": "CC0 1.0 (public domain)",
+		"files": ["textures/concrete_tiles_albedo.jpg", "textures/concrete_tiles_normal.jpg"]},
 ]
 
 
@@ -56,7 +80,8 @@ static func text() -> String:
 	for e in ENTRIES:
 		lines.append("%s\n    by %s\n    %s\n    License: %s" % [e.what, e.author, e.source, e.license])
 		lines.append("")
-	lines.append("Everything else (models, textures, sounds and music) is made in code for this game.")
+	lines.append("Textures from Poly Haven were shrunk and turned grey so the game can colour them.")
+	lines.append("Everything else (models, sounds, music and the other textures) is made in code for this game.")
 	lines.append("")
 	lines.append("Godot Engine license:")
 	lines.append(Engine.get_license_text())

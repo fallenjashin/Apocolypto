@@ -11,6 +11,25 @@ extends RefCounted
 
 const SIZE := 256
 
+## Photo-scanned surfaces from Poly Haven (CC0, see Credits and assets/LICENSES.md). Each was
+## shrunk to a 512 px grey detail map plus a normal map, so the game's own colours still tint
+## them. kind: [file name in assets/textures, metres one copy covers, roughness, metallic].
+## Mostly floors and inside walls, the surfaces you look at most.
+const PHOTO := {
+	"plaster": ["grey_plaster", 2.0, 0.9, 0.0],
+	"floor_tile": ["interior_tiles", 1.9, 0.35, 0.0],
+	"floor_marble": ["marble_01", 3.0, 0.18, 0.0],
+	"floor_wood": ["laminate_floor_02", 1.7, 0.55, 0.0],
+	"floor_carpet": ["dirty_carpet", 1.2, 0.95, 0.0],
+	"floor_metal": ["metal_plate", 1.0, 0.45, 0.5],
+	"asphalt": ["asphalt_02", 6.0, 0.95, 0.0],
+	"sidewalk": ["concrete_tiles", 3.7, 0.9, 0.0],
+}
+## If a photo file is ever missing, these kinds fall back to the painted-in-code look.
+const PHOTO_FALLBACK := {"plaster": "", "floor_tile": "tile", "floor_marble": "tile", "floor_wood": "wood",
+	"floor_carpet": "cloth", "floor_metal": "metal"}
+const PHOTO_DIR := "res://assets/textures/"
+
 static var _tex := {}
 static var _mat := {}
 
@@ -352,6 +371,26 @@ static func leaf() -> Array:
 	return _tex.leaf
 
 
+# --- photo textures ------------------------------------------------------------
+
+## [albedo, normal] for a PHOTO kind, or [] if its files aren't in the project.
+static func photo(kind: String) -> Array:
+	if not PHOTO.has(kind):
+		return []
+	var key := "photo:" + kind
+	if _tex.has(key):
+		return _tex[key]
+	var base: String = PHOTO_DIR + String(PHOTO[kind][0])
+	var out: Array = []
+	if ResourceLoader.exists(base + "_albedo.jpg") and ResourceLoader.exists(base + "_normal.jpg"):
+		var a: Texture2D = load(base + "_albedo.jpg")
+		var n: Texture2D = load(base + "_normal.jpg")
+		if a != null and n != null:
+			out = [a, n]
+	_tex[key] = out
+	return out
+
+
 # --- materials ---------------------------------------------------------------
 
 static func _std(tex: Array, normal: bool, metres: float, tint: Color, rough: float, metal := 0.0, world := true) -> StandardMaterial3D:
@@ -382,6 +421,17 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 		return _mat[key]
 	var m: Material
 	var parts := kind.split(":")
+	if PHOTO.has(parts[0]):
+		var ph := photo(parts[0])
+		if not ph.is_empty():
+			var spec: Array = PHOTO[parts[0]]
+			m = _std(ph, true, float(spec[1]), c, float(spec[2]), float(spec[3]))
+			_mat[key] = m
+			return m
+		if PHOTO_FALLBACK.has(parts[0]):
+			m = surface(String(PHOTO_FALLBACK[parts[0]]), c)
+			_mat[key] = m
+			return m
 	match parts[0]:
 		"asphalt":
 			m = _std(asphalt(), true, 6.0, c, 0.95)

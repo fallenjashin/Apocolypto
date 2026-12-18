@@ -26,6 +26,9 @@ const SECOND_DOOR := 0.25       # chance a room gets a second doorway (makes loo
 
 ## What each kind of room is called, which sizes it comes in ("s" one cell, "m" two cells,
 ## "l" three or more), its floor, and the furniture placed along its walls.
+## Room floors use the photo floor surfaces (Textures.PHOTO); props keep the plain kinds.
+const FLOOR_SURFACE := {"tile": "floor_tile", "wood": "floor_wood", "cloth": "floor_carpet", "metal": "floor_metal"}
+
 const KINDS := {
 	# Everywhere
 	"restroom_m": {"label": "Men's Restroom", "sizes": ["s"], "floor": Color(0.82, 0.84, 0.86), "fk": "tile", "items": ["stall", "stall", "sink"], "fill": 0.8},
@@ -81,7 +84,7 @@ const SITE_ROOMS := [
 	{"name": "Hospital", "light": Color(0.9, 0.97, 1.0), "wall": Color(0.86, 0.9, 0.88), "hall": Color(0.62, 0.7, 0.7),
 		"must": ["restroom_m", "restroom_w", "stairwell", "supply", "nurses"], "deep": ["boiler", "morgue"],
 		"pool": ["patient_room", "patient_room", "patient_room", "ward", "ward", "operating", "pharmacy", "waiting", "lab"]},
-	{"name": "Mall", "light": Color(1.0, 0.93, 0.8), "wall": Color(0.88, 0.84, 0.78), "hall": Color(0.78, 0.74, 0.68),
+	{"name": "Mall", "light": Color(1.0, 0.93, 0.8), "wall": Color(0.88, 0.84, 0.78), "hall": Color(0.78, 0.74, 0.68), "hall_floor": "floor_marble",
 		"must": ["restroom_m", "restroom_w", "stairwell", "janitor", "security"], "deep": ["loading_dock", "boiler"],
 		"pool": ["clothing", "clothing", "electronics", "shoes", "toys", "food_court", "cafe", "stockroom"]},
 	{"name": "Amusement park", "light": Color(1.0, 0.8, 0.9), "wall": Color(0.95, 0.8, 0.55), "hall": Color(0.5, 0.3, 0.55),
@@ -415,7 +418,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				k += 1
 			var z0 := start * ST
 			var z1 := k * ST
-			Level.box(root, Vector3(line * ST, cy, (z0 + z1) / 2), Vector3(wall_t, wall_h, z1 - z0 + wall_t), wc)
+			Level.box(root, Vector3(line * ST, cy, (z0 + z1) / 2), Vector3(wall_t, wall_h, z1 - z0 + wall_t), wc, true, Vector3.ZERO, 0.0, "plaster")
 			walls += 1
 	for line in horz:
 		var run: PackedByteArray = horz[line]
@@ -429,7 +432,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 				k += 1
 			var x0 := start * ST
 			var x1 := k * ST
-			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc)
+			Level.box(root, Vector3((x0 + x1) / 2, cy, line * ST), Vector3(x1 - x0 + wall_t, wall_h, wall_t), wc, true, Vector3.ZERO, 0.0, "plaster")
 			walls += 1
 	# Solid filler (the thick outer wall behind hallways), merged along rows.
 	for sy in sh:
@@ -441,7 +444,7 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var start := k
 			while k < sw and region_at(plan, k, sy) == SOLID:
 				k += 1
-			Level.box(root, Vector3((start + k) * ST / 2, cy, (sy + 0.5) * ST), Vector3((k - start) * ST, wall_h, ST), wc.darkened(0.1))
+			Level.box(root, Vector3((start + k) * ST / 2, cy, (sy + 0.5) * ST), Vector3((k - start) * ST, wall_h, ST), wc.darkened(0.1), true, Vector3.ZERO, 0.0, "plaster")
 			walls += 1
 	# Doorways: a jamb either side of the gap and a header above it.
 	var span := 2 * ST
@@ -456,10 +459,10 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var along: float = mid + float(sgn) * (DOOR_W / 2 + jamb / 2)
 			var pos := Vector3(ln, cy, along) if dl.vertical else Vector3(along, cy, ln)
 			var size := Vector3(wall_t, wall_h, jamb + wall_t) if dl.vertical else Vector3(jamb + wall_t, wall_h, wall_t)
-			Level.box(root, pos, size, wc)
+			Level.box(root, pos, size, wc, true, Vector3.ZERO, 0.0, "plaster")
 		var hh := wall_h - DOOR_H
 		var hp := Vector3(ln, y0 + DOOR_H + hh / 2, mid) if dl.vertical else Vector3(mid, y0 + DOOR_H + hh / 2, ln)
-		Level.box(root, hp, Vector3(wall_t, hh, DOOR_W) if dl.vertical else Vector3(DOOR_W, hh, wall_t), wc.darkened(0.08))
+		Level.box(root, hp, Vector3(wall_t, hh, DOOR_W) if dl.vertical else Vector3(DOOR_W, hh, wall_t), wc.darkened(0.08), true, Vector3.ZERO, 0.0, "plaster")
 		# A sign over the doorway, on the hallway side.
 		var c: Vector2i = dd[0]
 		var d: Vector2i = dd[1]
@@ -483,11 +486,11 @@ static func build(root: Node3D, plan: Dictionary, y0: float, wall_h: float, wall
 			var fk: String
 			if r == HALL:
 				col = sr.hall
-				fk = "tile"
+				fk = String(sr.get("hall_floor", "floor_tile"))
 			else:
 				var kd: Dictionary = KINDS[plan.rooms[r].kind]
 				col = kd.floor
-				fk = kd.fk
+				fk = String(FLOOR_SURFACE.get(kd.fk, kd.fk))
 			Level.box(root, Vector3((start + k) * ST / 2, y0 + 0.015, (sy + 0.5) * ST), Vector3((k - start) * ST, 0.03, ST), col, false, Vector3.ZERO, 0.0, fk)
 	var fur := _furnish(root, plan, y0, door_edges, seed_v)
 	return {"walls": walls, "props": fur.placed, "signs": signs, "doors": doors, "breaker": fur.breaker}
