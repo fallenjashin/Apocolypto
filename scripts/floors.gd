@@ -92,6 +92,40 @@ static func counts(f: int) -> Dictionary:
 	return out
 
 
+## Sparkers on top of the floor's mix: none on the first floor of the office tower, one on most
+## floors, two on the lower floors of the mall and the amusement park. They live by the breaker box.
+static func sparkers(f: int) -> int:
+	if f <= 0:
+		return 0
+	return 2 if site_of(f) >= 2 and local_index(f) >= 1 else 1
+
+
+## Bloaters on top of the floor's mix: none on the first floor, one in the office tower, two elsewhere.
+static func bloaters(f: int) -> int:
+	if f <= 0:
+		return 0
+	return 1 if site_of(f) == 0 else 2
+
+
+## Copycats on top of the floor's mix: none on the first two floors, one most places, two on the
+## lower floors of the amusement park. They sit in the middle of rooms, where no real crate would be.
+static func copycats(f: int) -> int:
+	if f <= 1:
+		return 0
+	return 2 if site_of(f) == 3 and local_index(f) >= 1 else 1
+
+
+## Burrowers on top of the floor's mix: they live in the bottom two floors of each building
+## (the basements), and the amusement park's deepest floor has two.
+static func burrowers(f: int) -> int:
+	if f <= 0:
+		return 0
+	var depth := site_floors(site_of(f)).size() - 1 - local_index(f)
+	if depth == 0:
+		return 2 if site_of(f) == 3 else 1
+	return 1 if depth == 1 and local_index(f) >= 1 else 0
+
+
 ## Average payout of one specimen on this floor, in dollars.
 static func average_value(f: int) -> float:
 	var total := 0.0
@@ -349,7 +383,7 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var H := h * CELL
 	# Floor slab (with room for the elevator cab to the west) and ceiling.
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc, true, Vector3.ZERO, 0.0, "tile")
-	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73))
+	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73), true, Vector3.ZERO, 0.0, "ceiling")
 	var parts := FloorPlan.build(root, plan, EXP_Y, WALL_H, WALL_T, seed_v)
 	var cab := build_cab(root, CAB_FRONT, wc)
 	# The stairwell: standing anywhere in its cell counts as being on the stairs.

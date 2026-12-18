@@ -11,6 +11,35 @@ extends RefCounted
 
 const SIZE := 256
 
+## Photo-scanned surfaces from Poly Haven (CC0, see Credits and assets/LICENSES.md). Each was
+## shrunk to a 512 px grey detail map plus a normal map, so the game's own colours still tint
+## them. kind: [file name in assets/textures, metres one copy covers, roughness, metallic].
+## Floors, inside walls, ceilings, doors and furniture: the surfaces you look at most.
+const PHOTO := {
+	"plaster": ["grey_plaster", 2.0, 0.9, 0.0],
+	"floor_tile": ["interior_tiles", 1.9, 0.35, 0.0],
+	"floor_marble": ["marble_01", 3.0, 0.18, 0.0],
+	"floor_wood": ["laminate_floor_02", 1.7, 0.55, 0.0],
+	"floor_carpet": ["dirty_carpet", 1.2, 0.95, 0.0],
+	"floor_metal": ["metal_plate", 1.0, 0.45, 0.5],
+	"asphalt": ["asphalt_02", 6.0, 0.95, 0.0],
+	"sidewalk": ["concrete_tiles", 3.7, 0.9, 0.0],
+	"floor_concrete": ["concrete_floor_worn_001", 3.0, 0.85, 0.0],
+	"plaster_clean": ["painted_plaster_wall", 2.0, 0.85, 0.0],
+	"ceiling": ["ceiling_interior", 2.0, 0.9, 0.0],
+	# Doors, furniture and fittings. Without their files they keep the painted-in-code look.
+	"wood": ["fine_grained_wood", 0.9, 0.62, 0.0],
+	"metal": ["rusty_painted_metal", 1.6, 0.55, 0.35],
+	"cloth": ["denim_fabric_03", 0.35, 0.95, 0.0],
+	"hide": ["brown_leather", 0.4, 0.72, 0.0],   # monster skin (see skin())
+}
+## If a photo file is ever missing, these kinds fall back to the painted-in-code look.
+## (wood, metal and cloth aren't listed: their own painted versions below take over.)
+const PHOTO_FALLBACK := {"plaster": "", "floor_tile": "tile", "floor_marble": "tile", "floor_wood": "wood",
+	"floor_carpet": "cloth", "floor_metal": "metal", "floor_concrete": "", "plaster_clean": "",
+	"ceiling": ""}
+const PHOTO_DIR := "res://assets/textures/"
+
 static var _tex := {}
 static var _mat := {}
 
@@ -199,6 +228,20 @@ static func facade() -> Array:
 	return _tex.facade
 
 
+## Grime for creature skin: dark blotches and streaks, multiplied over the skin colour.
+static func grime() -> Array:
+	if _tex.has("grime"):
+		return _tex.grime
+	var big := _noise(31, 0.012, 4)
+	var fine := _noise(32, 0.09, 3)
+	var rgb := _blank_rgb()
+	for i in SIZE * SIZE:
+		var v := 1.0 - 0.5 * smoothstep(0.5, 0.78, _f(big[i])) - 0.14 * _f(fine[i])
+		_put(rgb, i, Color(v, v * 0.97, v * 0.93))
+	_tex.grime = [_rgb(rgb)]
+	return _tex.grime
+
+
 ## Rust and road dirt for car paint (multiplied by the car's colour).
 static func car_dirt() -> Array:
 	if _tex.has("car"):
@@ -352,7 +395,48 @@ static func leaf() -> Array:
 	return _tex.leaf
 
 
+# --- photo textures ------------------------------------------------------------
+
+## [albedo, normal] for a PHOTO kind, or [] if its files aren't in the project.
+static func photo(kind: String) -> Array:
+	if not PHOTO.has(kind):
+		return []
+	var key := "photo:" + kind
+	if _tex.has(key):
+		return _tex[key]
+	var base: String = PHOTO_DIR + String(PHOTO[kind][0])
+	var out: Array = []
+	if ResourceLoader.exists(base + "_albedo.jpg") and ResourceLoader.exists(base + "_normal.jpg"):
+		var a: Texture2D = load(base + "_albedo.jpg")
+		var n: Texture2D = load(base + "_normal.jpg")
+		if a != null and n != null:
+			out = [a, n]
+	_tex[key] = out
+	return out
+
+
 # --- materials ---------------------------------------------------------------
+
+## Puts a photo texture on a monster's body material: grain and bumps laid on in each part's own
+## space (so they move with the creature, not slide over it), `copies` times across a part.
+## The glow that shows its state follows the same grain. Does nothing if the files are missing.
+static func skin(m: StandardMaterial3D, kind: String, copies: float) -> void:
+	var ph := photo(kind)
+	if ph.is_empty():
+		return
+	m.albedo_texture = ph[0]
+	m.emission_texture = ph[0]
+	m.normal_enabled = true
+	m.normal_texture = ph[1]
+	m.normal_scale = 1.0
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = false
+	m.uv1_scale = Vector3.ONE * copies
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.detail_enabled = true   # dark grime on top, so nothing looks freshly painted
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_albedo = grime()[0]
+
 
 static func _std(tex: Array, normal: bool, metres: float, tint: Color, rough: float, metal := 0.0, world := true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -382,6 +466,20 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 		return _mat[key]
 	var m: Material
 	var parts := kind.split(":")
+	if PHOTO.has(parts[0]):
+		var ph := photo(parts[0])
+		if not ph.is_empty():
+			var spec: Array = PHOTO[parts[0]]
+			var pm := _std(ph, true, float(spec[1]), c, float(spec[2]), float(spec[3]))
+			if parts[0] == "cloth":
+				pm.cull_mode = BaseMaterial3D.CULL_DISABLED   # curtains and sheets are seen from both sides
+			m = pm
+			_mat[key] = m
+			return m
+		if PHOTO_FALLBACK.has(parts[0]) and PHOTO_FALLBACK[parts[0]] != parts[0]:
+			m = surface(String(PHOTO_FALLBACK[parts[0]]), c)
+			_mat[key] = m
+			return m
 	match parts[0]:
 		"asphalt":
 			m = _std(asphalt(), true, 6.0, c, 0.95)
@@ -415,6 +513,15 @@ static func surface(kind: String, c: Color, emit := 0.0) -> Material:
 			gm.metallic = 0.9
 			gm.roughness = 0.08
 			m = gm
+		"clear_glass":
+			# Shop windows you can see through.
+			var cg := StandardMaterial3D.new()
+			cg.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			cg.albedo_color = Color(c.r, c.g, c.b, 0.16)
+			cg.metallic = 0.4
+			cg.roughness = 0.05
+			cg.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m = cg
 		"tire":
 			var tm := StandardMaterial3D.new()
 			tm.albedo_color = Color(0.04, 0.04, 0.045)

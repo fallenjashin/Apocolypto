@@ -26,6 +26,12 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const BAIT_TIME := 60.0           # Food Bait lies on the floor this long before it's no good
+const BAIT_RANGE := 25.0          # a Burrower smells it this far away
+const GAS_RADIUS := 4.0          # a popped Bloater's gas cloud...
+const GAS_TIME := 6.0            # ...lasts this long...
+const GAS_DPS := 6.0             # ...hurts people inside this much a second...
+const GAS_STUN := 6.0            # ...and knocks out hunters caught in the burst (and keeps them out while inside)
 const CARTS_MAX := 4             # carts in the world at once (each floor you open parks two by its elevator)
 const ROOM_DOOR_REACH := 2.0     # how close you stand to a room door to open or close it with E
 const ROOM_DOOR_CLEAR := 0.9     # a door won't close on anything closer than this to its middle
@@ -47,6 +53,8 @@ var specimens_root: Node3D
 var player_spawner: MultiplayerSpawner
 var specimen_spawner: MultiplayerSpawner
 var hud: Hud
+var ambience: Ambience   # background sound for the floor you're on
+var music: Music         # quiet music: home, searching a floor, danger
 var in_game := false
 var credits := 0          # the bank: spendable
 var earned_today := 0     # counts toward today's quota
@@ -73,6 +81,12 @@ var torch_charge := {}        # host only: peer id -> flashlight battery, counte
 var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
 var new_record := false       # the run that just ended beat best_days
 var run_noted := false        # the end of this run has been counted toward the record
+var bait_bought := 0      # Food Bait bought today
+var bait_left := 0        # Food Bait the crew is carrying (shared, like the bank)
+var baits: Array = []     # [[id, position, seconds_left], ...] bait lying on the floor (host decides, synced in run state)
+var next_bait_id := 0
+var bait_nodes := {}      # every machine: bait id -> its mesh
+var gas: Array = []           # host only: [[position, seconds_left], ...] popped Bloaters' clouds
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
@@ -88,6 +102,11 @@ var sitting := false          # this player is seated at the table (menu, then t
 var seen := {}                # species the crew has made contact with: {"brute": true}
 var tv_table := -1         # which dinner table the military TV (alien list and store) lands on
 var test_failures := 0
+
+
+func _exit_tree() -> void:
+	Sfx.clear()   # let go of the loaded sounds and shared meshes so quitting leaves nothing behind
+	Creatures.clear()
 
 
 func _ready() -> void:
@@ -106,6 +125,14 @@ func _ready() -> void:
 	hud.name = "Hud"
 	hud.game = self
 	add_child(hud)
+	ambience = Ambience.new()
+	ambience.name = "Ambience"
+	ambience.game = self
+	add_child(ambience)
+	music = Music.new()
+	music.name = "Music"
+	music.game = self
+	add_child(music)
 	hud.host_pressed.connect(host)
 	hud.join_pressed.connect(join)
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -115,7 +142,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors", "--shot-monsters", "--shot-props"]:
 		if a in args:
 			test_mode = a
 	if test_mode == "":
@@ -128,6 +155,8 @@ func _ready() -> void:
 		"--shot-hud": _shot_hud()
 		"--shot-dinner": _shot_dinner()
 		"--shot-floors": _shot_floors()
+		"--shot-monsters": _shot_monsters()
+		"--shot-props": _shot_props()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -142,7 +171,7 @@ func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
 func _setup_input() -> void:
 	var keys := {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"jump": KEY_SPACE, "sprint": KEY_SHIFT, "menu": KEY_ESCAPE,
-		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F}
+		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F, "bait": KEY_G, "music": KEY_M}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -516,7 +545,55 @@ func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 	for sp in counts:
 		for i in counts[sp]:
 			spawn_specimen(sp, 12.0, avoid)
+	for i in Floors.sparkers(idx):
+		_spawn_by_power("sparker")
+	for i in Floors.bloaters(idx):
+		spawn_specimen("bloater", 12.0, avoid)
+	for i in Floors.copycats(idx):
+		_spawn_mid_room("copycat", avoid)
+	for i in Floors.burrowers(idx):
+		spawn_specimen("burrower", 12.0, avoid)
 	_spawn_carts(idx)
+
+
+## Server only: puts a specimen in the room that holds the floor's breaker box (Sparkers live there).
+func _spawn_by_power(sp: String) -> void:
+	if active_floor < 0 or floor_info.is_empty():
+		return
+	var bk: Dictionary = floor_info.parts.get("breaker", {})
+	if bk.is_empty():
+		spawn_specimen(sp)
+		return
+	var r: Dictionary = floor_info.maze.rooms[bk.room]
+	var at := Floors.cell_center(Vector2i(r.x, r.y), Floors.EXP_Y + 1.0)
+	at += Vector3(float(int(r.w) - 1), 0.0, float(int(r.h) - 1)) * Floors.CELL / 2   # the middle of the room
+	at += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
+	next_spec_id += 1
+	specimen_spawner.spawn(["S%d" % next_spec_id, sp, at])
+
+
+## Server only: puts a Copycat in the middle of a room away from the players and the stairs.
+## Real crates always stand against a wall, so one standing alone in the open is the tell.
+func _spawn_mid_room(sp: String, avoid := Specimen.NO_PLAN) -> void:
+	if active_floor < 0 or floor_info.is_empty():
+		return
+	var spots: Array[Vector3] = []
+	for r in floor_info.maze.rooms:
+		if String(r.kind) == "stairwell" or (int(r.w) == 1 and int(r.h) == 1):
+			continue
+		var at := Floors.cell_center(Vector2i(r.x, r.y), Floors.EXP_Y + 0.6)
+		at += Vector3(float(int(r.w) - 1), 0.0, float(int(r.h) - 1)) * Floors.CELL / 2
+		var near := nearest_player(at)
+		if near and near.global_position.distance_to(at) < 12.0:
+			continue
+		if is_finite(avoid.x) and avoid.distance_to(at) < 12.0:
+			continue
+		spots.append(at)
+	if spots.is_empty():
+		spawn_specimen(sp)
+		return
+	next_spec_id += 1
+	specimen_spawner.spawn(["S%d" % next_spec_id, sp, spots[randi() % spots.size()]])
 
 
 ## Server only: two carts parked in the hallway outside the elevator, in the building's
@@ -547,6 +624,10 @@ func _deactivate_floor() -> void:
 		if Level.floor_of(s.global_position.y) != 0:
 			s.queue_free()
 	respawn_queue.clear()
+	gas = gas.filter(func(g): return Level.floor_of(g[0].y) == 0)
+	if not baits.is_empty():
+		baits.clear()   # bait left on a floor is gone with the floor
+		_broadcast("")
 	set_active_floor.rpc(-1, 0)
 
 
@@ -667,6 +748,7 @@ func _apply_room_door(i: int, closed: bool) -> void:
 	room_doors[i] = 1 if closed else 0
 	room_bash.erase(i)
 	var info: Dictionary = floor_info.parts.doors[i]
+	Sfx.play_at(self, "door_close" if closed else "door_open", info.centre + Vector3(0, 1.0, 0), 4.0)
 	FloorPlan.set_door(info, closed)
 	var dd: Array = floor_info.maze.doors[i]
 	var key := Floors.edge_id(floor_info.maze, dd[0], dd[1])
@@ -696,6 +778,8 @@ func request_breaker() -> void:
 @rpc("authority", "call_local", "reliable")
 func set_power(on: bool) -> void:
 	power = on
+	if not floor_info.is_empty() and not floor_info.parts.breaker.is_empty():
+		Sfx.play_at(self, "breaker_on" if on else "breaker_off", floor_info.parts.breaker.pos, 5.0)
 	if hud:
 		hud.toast("The lights come back on." if on else "The power is cut. It's dark down here, and dark is safer from a Stalker.")
 
@@ -809,6 +893,9 @@ func zip_go(id: int, from: Vector3, to: Vector3, dur: float) -> void:
 # --- The pause menu -------------------------------------------
 
 func toggle_menu() -> void:
+	if hud.credits_open:
+		hud.close_credits()   # Esc backs out of the credits into the menu
+		return
 	if hud.menu_open:
 		close_menu()
 		return
@@ -902,9 +989,15 @@ func request_stun(spec_name: String) -> void:
 	var p := get_player(_sender())
 	if s == null or p == null or s.is_cart or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
 		return
+	_discover(s.species)
+	if s.underground():
+		notify.rpc_id(p.peer_id, "It's under the floor. Make it come up first.")
+		return
+	if s.live():
+		notify.rpc_id(p.peer_id, "The Sparker soaks up the jolt. Cut the power at the breaker first.")
+		return
 	s.stun_left = float(s.spec.stun) * Shop.stun_mult(upgrades)
 	s.on_stunned(p.peer_id)
-	_discover(s.species)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -917,11 +1010,11 @@ func request_grab(spec_name: String, on: bool) -> void:
 		return
 	if on:
 		var p := get_player(id)
-		if p == null or is_dead(id) or bool(s.spec.get("hostile", false)) or p.global_position.distance_to(s.global_position) > 5.0:
+		if p == null or is_dead(id) or bool(s.spec.get("hostile", false)) or s.underground() or p.global_position.distance_to(s.global_position) > 5.0:
 			return
 		for other in specimens():   # one specimen per player
 			if other != s and id in other.held_by:
-				_remove_holder(other, id)
+				_let_go(other, id)
 		if not id in s.held_by:
 			var h := s.held_by
 			h.append(id)
@@ -929,7 +1022,74 @@ func request_grab(spec_name: String, on: bool) -> void:
 		if not s.is_cart:
 			_discover(s.species)
 	else:
-		_remove_holder(s, id)
+		_let_go(s, id)
+
+
+## A player lets go on purpose. A Bloater that is awake, has nobody else holding it and isn't
+## beside a cart with room on it pops.
+func _let_go(s: Specimen, id: int) -> void:
+	var last := s.held_by.size() == 1 and id in s.held_by
+	_remove_holder(s, id)
+	if last and s.fragile() and not s.is_stunned() and s.riding == null and not _cart_room_near(s) and Level.pen_site(s.global_position) < 0:
+		pop_bloater(s)
+
+
+func _cart_room_near(s: Specimen) -> bool:
+	for c in carts():
+		if c.riders.size() < Specimen.CART_MAX:
+			var d := s.global_position - c.global_position
+			if Vector2(d.x, d.z).length() <= Specimen.CART_LOAD_DIST and absf(d.y) < 1.5:
+				return true
+	return false
+
+
+## Server only: the loot is gone, and a gas cloud hangs there for a while.
+func pop_bloater(s: Specimen) -> void:
+	var at := s.global_position
+	respawn_queue.append([RESPAWN_DELAY, s.species])
+	gas.append([at, GAS_TIME])
+	gas_fx.rpc(at)
+	for h in hunters():
+		if h.global_position.distance_to(at) <= GAS_RADIUS:
+			h.stun_left = maxf(h.stun_left, GAS_STUN)
+	var lost: int = s.spec.value
+	s.queue_free()
+	_broadcast("A Bloater popped! $%d of loot lost. Stay out of the gas." % lost)
+
+
+## Host only: gas hurts people inside it and keeps hunters knocked out.
+func _tick_gas(dt: float) -> void:
+	for g in gas:
+		g[1] -= dt
+		for p in alive_players():
+			if p.global_position.distance_to(g[0]) <= GAS_RADIUS:
+				damage_player(p.peer_id, GAS_DPS * dt, "Bloater gas", "bloater")
+		for h in hunters():
+			if h.global_position.distance_to(g[0]) <= GAS_RADIUS:
+				h.stun_left = maxf(h.stun_left, 1.0)
+	gas = gas.filter(func(g): return g[1] > 0.0)
+
+
+## A pink-green cloud that hangs and fades.
+@rpc("authority", "call_local", "reliable")
+func gas_fx(pos: Vector3) -> void:
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = GAS_RADIUS
+	sm.height = GAS_RADIUS * 1.2
+	var mat := Level.mat(Color(0.6, 0.85, 0.45, 0.35), 0.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sm.material = mat
+	ball.mesh = sm
+	add_child(ball)
+	ball.global_position = pos
+	var tw := ball.create_tween()
+	tw.tween_interval(GAS_TIME * 0.7)
+	tw.tween_property(mat, "albedo_color:a", 0.0, GAS_TIME * 0.3)
+	tw.tween_callback(ball.queue_free)
+	Sfx.play_at(self, "gas_pop", pos, 6.0)
+	Sfx.play_at(self, "gas_hiss", pos, 5.0, -4.0)
 
 
 func _remove_holder(s: Specimen, id: int) -> void:
@@ -1008,6 +1168,9 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	time_left = DAY_SECONDS
 	earned_today = 0
 	daylight_bought = 0
+	bait_bought = 0
+	bait_left = 0     # it spoils overnight
+	baits.clear()
 	hp.clear()
 	dead.clear()
 	deaths_today = 0
@@ -1023,6 +1186,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	for s in Level.SITES.size():
 		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
+	gas.clear()
 	reset_players.rpc()
 	_broadcast("" if dinner else "Day %d. Quota: $%d." % [day, quota()])
 
@@ -1159,6 +1323,7 @@ func _state_dict() -> Dictionary:
 	return {"day": day, "phase": int(phase), "phase_t": phase_t, "time_left": time_left,
 		"earned": earned_today, "bank": credits, "delivered": delivered,
 		"upgrades": upgrades, "daylight": daylight_bought,
+		"bait": [bait_bought, bait_left, baits],
 		"floor": active_floor, "fseed": floor_seed, "doors": doors, "rdoors": room_doors, "power": power,
 		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note, "tv": tv_table, "seen": seen.keys()}
 
@@ -1174,6 +1339,12 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	delivered = st.delivered
 	upgrades = st.upgrades.duplicate()
 	daylight_bought = st.daylight
+	var bt: Array = st.get("bait", [0, 0, []])
+	bait_bought = int(bt[0])
+	bait_left = int(bt[1])
+	if not multiplayer.is_server():
+		baits = bt[2].duplicate(true)
+	_show_baits()
 	if st.floor != active_floor or st.fseed != floor_seed:
 		_build_floor(st.floor, st.fseed)
 	doors = st.doors.duplicate()
@@ -1333,8 +1504,38 @@ func damage_player(id: int, amount: float, source: String, species := "") -> voi
 		return
 	hp[id] = maxf(0.0, hp_of(id) - amount)
 	player_hurt.rpc(id, hp[id])
+	var now := Time.get_ticks_msec()
+	if now - int(_hurt_snd_at.get(id, -100000)) > HURT_SOUND_GAP_MS:   # gas and shocks hurt every frame: one sound, not sixty
+		_hurt_snd_at[id] = now
+		hurt_fx.rpc(id, species)
 	if hp[id] <= 0.0:
 		kill_player(id, source)
+
+
+const HURT_SOUND_GAP_MS := 400
+var _hurt_snd_at := {}   # host: peer id -> when their last hit sound went out
+
+
+## The sound of a hit, at the player who took it: a Sparker's shock, a Copycat's bite, or a thump.
+@rpc("authority", "call_local", "reliable")
+func hurt_fx(id: int, species: String) -> void:
+	var p := get_player(id)
+	if p == null:
+		return
+	var at := p.global_position + Vector3(0, 1.0, 0)
+	match species:
+		"sparker":
+			Sfx.play_at(self, "spark_zap", at, 4.0)
+		"copycat":
+			Sfx.play_at(self, "copycat_bite", at, 4.0)
+		_:
+			Sfx.play_at(self, "player_hit", at, 4.0)
+
+
+## A hunter broke through a closed door.
+@rpc("authority", "call_local", "reliable")
+func door_smash_fx(pos: Vector3) -> void:
+	Sfx.play_at(self, "door_smash", pos + Vector3(0, 1.0, 0), 7.0, 2.0)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1411,6 +1612,7 @@ func _tick_danger(dt: float) -> void:
 					pounding = true
 			room_bash[i] = float(room_bash.get(i, 0.0)) + dt if pounding else maxf(0.0, float(room_bash.get(i, 0.0)) - dt)
 			if room_bash[i] >= ROOM_DOOR_FORCE:
+				door_smash_fx.rpc(c)
 				set_room_door.rpc(i, false)
 				_broadcast("Something smashed a door open!")
 	if active_floor >= 0 and doors[1] and floor_info.has("cab"):
@@ -1432,7 +1634,11 @@ func _tick_danger(dt: float) -> void:
 # --- The store ---------------------------------------------------------------
 
 func level_of(id: String) -> int:
-	return daylight_bought if id == "daylight" else Shop.level_of(upgrades, id)
+	if id == "daylight":
+		return daylight_bought
+	if id == "bait":
+		return bait_bought
+	return Shop.level_of(upgrades, id)
 
 
 ## Why `id` can't be bought right now ("" means it can). Shared by the server's
@@ -1472,9 +1678,80 @@ func request_buy(id: String) -> void:
 	if id == "daylight":
 		daylight_bought += 1
 		time_left += Shop.DAYLIGHT_SECONDS
+	elif id == "bait":
+		bait_bought += 1
+		bait_left += 1
 	else:
 		upgrades[id] = lvl + 1
-	_broadcast("%s bought %s%s." % [p.tag.text, Shop.ITEMS[id].title, "" if id == "daylight" else " (level %d)" % (lvl + 1)])
+	_broadcast("%s bought %s%s." % [p.tag.text, Shop.ITEMS[id].title, "" if id in Shop.DAILY else " (level %d)" % (lvl + 1)])
+
+
+## A player drops Food Bait where they stand. The host checks they have some and are on a floor.
+@rpc("any_peer", "call_local", "reliable")
+func request_bait() -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	var p := get_player(id)
+	if p == null or is_dead(id):
+		return
+	if Level.floor_of(p.global_position.y) == 0 or active_floor < 0:
+		notify.rpc_id(id, "Bait only works down on a floor, where the Burrowers are.")
+		return
+	if bait_left <= 0:
+		notify.rpc_id(id, "No bait left. The store sells Food Bait.")
+		return
+	bait_left -= 1
+	next_bait_id += 1
+	var at := Vector3(p.global_position.x, Level.ground_y(p.global_position.y), p.global_position.z)
+	baits.append([next_bait_id, at, BAIT_TIME])
+	_broadcast("%s dropped Food Bait." % p.tag.text)
+
+
+## Server only: the bait nearest `pos` within `range_m` on the same floor, or [] if none.
+func bait_near(pos: Vector3, range_m: float) -> Array:
+	var best: Array = []
+	for b in baits:
+		var d := (b[1] as Vector3).distance_to(pos)
+		if d <= range_m and (best.is_empty() or d < (best[1] as Vector3).distance_to(pos)):
+			best = b
+	return best
+
+
+## Server only: a Burrower ate this bait.
+func eat_bait(id: int) -> void:
+	baits = baits.filter(func(b): return int(b[0]) != id)
+	_broadcast("")
+
+
+func _tick_baits(dt: float) -> void:
+	if baits.is_empty():
+		return
+	var before := baits.size()
+	for b in baits:
+		b[2] -= dt
+	baits = baits.filter(func(b): return float(b[2]) > 0.0)
+	if baits.size() != before:
+		_broadcast("")
+
+
+## Every machine: one small glowing lump of meat per bait on the floor.
+func _show_baits() -> void:
+	var live := {}
+	for b in baits:
+		var id := int(b[0])
+		live[id] = true
+		if not bait_nodes.has(id):
+			var n := Node3D.new()
+			add_child(n)
+			n.global_position = b[1]
+			Level.box(n, Vector3(0, 0.08, 0), Vector3(0.3, 0.16, 0.22), Color(0.75, 0.25, 0.2), false, Vector3(0, 0.4, 0), 0.4)
+			Level.box(n, Vector3(0.12, 0.05, 0.05), Vector3(0.14, 0.1, 0.12), Color(0.9, 0.75, 0.6), false)
+			bait_nodes[id] = n
+	for id in bait_nodes.keys():
+		if not live.has(id):
+			bait_nodes[id].queue_free()
+			bait_nodes.erase(id)
 
 
 ## A specimen shoved a player (Territorial slam). Only that player's own machine applies it.
@@ -1499,13 +1776,7 @@ func specimen_exploded(s: Specimen) -> void:
 @rpc("authority", "call_local", "reliable")
 func boom_fx(pos: Vector3) -> void:
 	_pulse_sphere(pos, Specimen.BOOM_RADIUS, Color(1.0, 0.85, 0.4, 0.8), 0.5)
-	var snd := AudioStreamPlayer3D.new()
-	snd.stream = Intro._noise_sound(1.2, false)
-	snd.unit_size = 14.0
-	add_child(snd)
-	snd.global_position = pos
-	snd.finished.connect(snd.queue_free)
-	snd.play()
+	Sfx.play_at(self, "explosion", pos, 14.0, 2.0, 0.7)
 
 
 ## A Glimmer teleported: a pale flash at both ends.
@@ -1513,6 +1784,8 @@ func boom_fx(pos: Vector3) -> void:
 func blink_fx(from: Vector3, to: Vector3) -> void:
 	_pulse_sphere(from, 1.6, Color(0.6, 0.9, 1.0, 0.8), 0.35)
 	_pulse_sphere(to, 1.6, Color(0.6, 0.9, 1.0, 0.8), 0.35)
+	Sfx.play_at(self, "blink", from, 4.0)
+	Sfx.play_at(self, "blink", to, 4.0, 0.0, 1.2)
 
 
 func _pulse_sphere(pos: Vector3, radius: float, color: Color, secs: float) -> void:
@@ -1669,6 +1942,8 @@ func _physics_process(delta: float) -> void:
 		return
 	tick_run(delta)
 	_tick_torches(delta)
+	_tick_gas(delta)
+	_tick_baits(delta)
 	clock_sync_t += delta
 	if clock_sync_t >= 0.5:
 		clock_sync_t = 0.0
@@ -1688,7 +1963,13 @@ func _physics_process(delta: float) -> void:
 	for entry in respawn_queue:
 		entry[0] -= delta
 	while respawn_queue.size() > 0 and respawn_queue[0][0] <= 0.0:
-		spawn_specimen(respawn_queue.pop_front()[1])
+		var again: String = respawn_queue.pop_front()[1]
+		if again == "sparker":
+			_spawn_by_power(again)
+		elif again == "copycat":
+			_spawn_mid_room(again)
+		else:
+			spawn_specimen(again)
 
 
 ## Host only: keeps its own copy of every flashlight battery, fed by the synced on/off switch.
@@ -1719,14 +2000,27 @@ func _deliver(s: Specimen, site := 0) -> void:
 
 # --- Test modes (run from the command line, see README) ----------------------
 
-func _wait(t: float) -> Signal:
-	return get_tree().create_timer(t).timeout
+## Waits t seconds of game time, counted in physics steps rather than on the wall clock, so a
+## busy machine that drops frames can't make a test see less of the game than it expects.
+func _wait(t: float) -> void:
+	for i in maxi(1, ceili(t * Engine.physics_ticks_per_second)):
+		await get_tree().physics_frame
 
 
 func _watchdog(t: float) -> void:
 	get_tree().create_timer(t).timeout.connect(func():
 		print("TEST FAIL: timed out in ", test_mode)
 		get_tree().quit(1))
+
+
+## The cells a floor-plan room covers (tests only).
+func _room_cells(room: int) -> Array[Vector2i]:
+	var r: Dictionary = floor_info.maze.rooms[room]
+	var out: Array[Vector2i] = []
+	for y in int(r.h):
+		for x in int(r.w):
+			out.append(Vector2i(int(r.x) + x, int(r.y) + y))
+	return out
 
 
 func _check(ok: bool, what: String) -> void:
@@ -1904,6 +2198,83 @@ func _selftest() -> void:
 	_check(basics, "every floor has a men's and a women's restroom and a stairwell")
 	_check(deep_ok, "the deepest floor of each building has its basement rooms (boiler room, morgue, loading dock...)")
 	_check(logic_ok, "standing in the middle of a cell counts as being in that cell")
+	# The mall and the park are laid out like the real thing, not in hallway bands.
+	var mall_ok := true
+	var shops_ok := true
+	var boh_ok := true
+	var park_ok := true
+	var rides_ok := true
+	var decor_ok := true
+	var decor_min := 999
+	var back_kinds := ["restroom_m", "restroom_w", "stairwell", "janitor", "security", "loading_dock", "boiler"]
+	for f in Floors.LIST.size():
+		var site := Floors.site_of(f)
+		if site < 2:
+			continue
+		for sd in 10:
+			var mz := Floors.plan_for(f, sd * 11 + f)
+			var mw: int = mz.w
+			var mh: int = mz.h
+			if site == 2:
+				var cm := FloorPlan.mall_concourse_row(mh)
+				for x in mw:
+					if mz.room[cm * mw + x] != FloorPlan.HALL or mz.room[(cm + 1) * mw + x] != FloorPlan.HALL:
+						mall_ok = false
+				mall_ok = mall_ok and FloorPlan.count_kind(mz, "food_court") == 1 and FloorPlan.count_kind(mz, "department") >= 1
+				for r in mz.rooms:
+					for dd in r.doors:
+						var n: Vector2i = dd[0] + dd[1]
+						if r.zone == "front" and not (n.y >= cm - 1 and n.y <= cm + 2):
+							shops_ok = false
+						if r.zone == "back" and n.y != 0 and n.y != mh - 1:
+							boh_ok = false
+					if r.zone == "front" and r.doors.size() != r.w:
+						shops_ok = false   # an open storefront: a doorway on every cell of frontage
+					if back_kinds.has(r.kind) and r.zone != "back":
+						boh_ok = false
+			else:
+				var pz := FloorPlan.park_plaza(mw, mh)
+				var rides := 0
+				for r in mz.rooms:
+					var sides := {}
+					for dd in r.doors:
+						var n: Vector2i = dd[0] + dd[1]
+						sides[dd[1]] = true
+						if r.zone == "front" and not pz.has_point(n):
+							park_ok = false
+					if r.zone == "ride":
+						rides += 1
+						rides_ok = rides_ok and sides.size() >= 2 and ["funhouse", "haunted_house", "bumper_cars"].has(r.kind)
+					if ["restroom_m", "restroom_w", "first_aid"].has(r.kind) and r.zone != "front":
+						park_ok = false
+					if ["stairwell", "lockers", "boiler"].has(r.kind) and r.zone != "back":
+						park_ok = false
+				rides_ok = rides_ok and rides >= 2
+				for y in range(pz.position.y, pz.end.y):
+					for x in range(pz.position.x, pz.end.x):
+						var ri: int = mz.room[y * mw + x]
+						if ri != FloorPlan.HALL and mz.rooms[ri].zone != "ride":
+							park_ok = false
+			var spots := Attractions.spots(mz)
+			decor_min = mini(decor_min, spots.size())
+			for sp in spots:
+				var c: Vector2i = sp[0]
+				if float(Attractions.RADIUS[sp[1]]) > Attractions.MAX_R:
+					decor_ok = false
+				for cc in [Vector2i(c.x - 1, c.y - 1), Vector2i(c.x, c.y - 1), Vector2i(c.x - 1, c.y), Vector2i(c.x, c.y)]:
+					if mz.room[cc.y * mw + cc.x] != FloorPlan.HALL:
+						decor_ok = false
+	_check(mall_ok and shops_ok, "mall floors have a two-cell-wide concourse with a centre court, a food court and a department store, and every shop opens onto it with a full storefront")
+	_check(boh_ok, "the mall's restrooms, stockrooms, security, boiler room and loading dock are back of house, off the service corridors")
+	_check(park_ok, "park floors have an open midway that the game booths, snack bars, restrooms and first aid all face, with staff rooms backstage")
+	_check(rides_ok, "every park floor has 2+ ride buildings in the midway, each with a separate way in and out")
+	_check(decor_ok and decor_min >= 3, "fountains, kiosks, carousels and the like only stand where four hallway cells meet, clear of spawns and routes (fewest on a floor: %d)" % decor_min)
+	var dec_root := Node3D.new()
+	add_child(dec_root)
+	var mall_pieces := Attractions.decorate(dec_root, Floors.plan_for(Floors.site_floors(2)[0], 5), 0.0)
+	var park_pieces := Attractions.decorate(dec_root, Floors.plan_for(Floors.site_floors(3)[-1], 5), 0.0)
+	_check(mall_pieces > 20 and park_pieces > 40, "the mall concourse and the park midway are built with their decor (%d and %d pieces)" % [mall_pieces, park_pieces])
+	dec_root.free()
 	# A room's strip inside a hallway cell counts as the room, not the hallway.
 	var strip_ok := true
 	for dd in m1.doors:
@@ -1954,10 +2325,12 @@ func _selftest() -> void:
 	_check(near_cab, "two mail carts wait in the hallway by the office tower's elevator")
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
+	var ray_skip: Array[RID] = []   # (exclude hands back a copy, so build the list and assign it)
 	for sp in specimens_root.get_children():   # (including ones freed this frame, which still have bodies)
-		ray.exclude.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+		ray_skip.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
 	for c in players_root.get_children():
-		ray.exclude.append((c as Player).get_rid())
+		ray_skip.append((c as Player).get_rid())
+	ray.exclude = ray_skip
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor%s" % (
 		"" if floor_hit.is_empty() else " (hit %s at y %.2f)" % [floor_hit.collider.name, floor_hit.position.y]))
@@ -2044,7 +2417,11 @@ func _selftest() -> void:
 		"loot standing in the stairwell comes along")
 	var crowded := false
 	for sp in specimens():
-		if not came_along.has(sp) and not sp.is_cart and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
+		var near_stairs := sp.global_position.distance_to(floor_info.stairs.zone_c)
+		if sp.species == "sparker":   # Sparkers live by the breaker and never chase: just not on top of the stairs
+			if near_stairs < Specimen.ZAP_RADIUS * 2.0:
+				crowded = true
+		elif not came_along.has(sp) and not sp.is_cart and near_stairs < 12.0:
 			crowded = true
 	_check(not crowded, "no specimens are waiting right at the bottom of the stairs")
 	request_stairs.rpc_id(1, -1)
@@ -2089,6 +2466,7 @@ func _selftest() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_check(room_door_closed(di) and not (rdl[di].shape as CollisionShape3D).disabled, "E closes it, and the closed door is solid")
+	_check(Sfx.last == "door_close", "and it shuts with a sound everyone hears")
 	var dq := PhysicsRayQueryParameters3D.create(dc + outward * 1.0, dc - outward * 1.0)
 	_check(not get_world_3d().direct_space_state.intersect_ray(dq).is_empty(), "nothing gets through a closed doorway")
 	_check(not Floors.open_between(mz, dcell, ddir) and Floors.open_between(mz, dcell, ddir, true),
@@ -2117,9 +2495,45 @@ func _selftest() -> void:
 	p.global_position = Vector3(bk.pos.x, Floors.EXP_Y + 0.05, bk.pos.z)
 	_check(near_breaker(p.global_position) and room_door_near(p.global_position) == -1 or near_breaker(p.global_position),
 		"standing at the breaker box, E reaches it")
+	ambience.update(0.25)
+	var site_bed: String = Ambience.BEDS[int(Floors.LIST[active_floor].site)]
+	_check(ambience.bed == site_bed, "on the floor you hear the building's own background sound (%s)" % ambience.bed)
+	var taps := 0
+	var machines := 0
+	var rooms_play := true
+	for rs in ambience.rooms:
+		rooms_play = rooms_play and (rs.player as AudioStreamPlayer3D).playing and not (rs.player as AudioStreamPlayer3D).stream_paused
+		if rs.needs_power:
+			machines += 1
+		else:
+			taps += 1
+	_check(taps >= 2 and rooms_play and ambience.rooms.size() <= Ambience.MAX_ROOMS,
+		"rooms make their own noise: taps drip in both restrooms (%d rooms with sound, %d machines)" % [ambience.rooms.size(), machines])
+	var p_was := p.global_position
+	p.global_position = Vector3(0, 0.5, 0)
+	ambience.update(0.25)
+	_check(ambience.bed == "", "up in our building the floor's background sound stops")
+	p.global_position = p_was
+	ambience.update(0.25)
+	var knocks := ambience.shots
+	ambience.distant_knock()
+	_check(ambience.shots == knocks + 1, "now and then a pipe knocks somewhere in the walls")
+	Sfx.last = ""
 	request_breaker.rpc_id(1)
 	_update_light()
+	ambience.update(0.25)
+	var machines_quiet := true
+	var taps_run := true
+	for rs in ambience.rooms:
+		var rp := rs.player as AudioStreamPlayer3D
+		if rs.needs_power:
+			machines_quiet = machines_quiet and rp.stream_paused
+		else:
+			taps_run = taps_run and not rp.stream_paused
+	_check(ambience.bed == (site_bed if Ambience.WET.has(site_bed) else Ambience.DARK) and machines_quiet and taps_run,
+		"with the power off the hum and the machines die away, and only a low rumble and the water are left")
 	_check(not power and not (floor_info.lights[0] as OmniLight3D).visible, "E at the breaker cuts the floor's lights")
+	_check(Sfx.last == "breaker_off", "and you hear the breaker clunk off")
 	p.torch_on = false
 	_check(hunt_range_for(p) == DARK_HUNT_RANGE, "in the dark a Stalker only finds you up close (%d m)" % int(DARK_HUNT_RANGE))
 	var far_cell := Vector3.INF
@@ -2138,6 +2552,39 @@ func _selftest() -> void:
 	request_breaker.rpc_id(1)
 	_update_light()
 	_check(power and (floor_info.lights[0] as OmniLight3D).visible and hunt_range_for(p) == Specimen.HUNT_RANGE, "E again brings the lights back")
+	ambience.update(0.25)
+	var machines_back := true
+	for rs in ambience.rooms:
+		machines_back = machines_back and not (rs.player as AudioStreamPlayer3D).stream_paused
+	_check(ambience.bed == site_bed and machines_back, "and the hum and the machines come back with them")
+	print("Music:")
+	var tl_was := time_left
+	time_left = DAY_SECONDS
+	music.update(0.25)
+	_check(music.track == Music.FLOOR and music.playing(), "searching a floor, a quiet, sparse piece plays (%s)" % music.track)
+	time_left = DAY_SECONDS * (1.0 - Music.LATE) - 1.0
+	music.update(0.25)
+	_check(music.track == Music.DANGER and music.playing(), "as midnight closes in the music turns tense (%s)" % music.track)
+	time_left = DAY_SECONDS
+	request_breaker.rpc_id(1)
+	_update_light()
+	music.update(0.25)
+	_check(music.track == Music.DANGER, "and it turns tense in the dark when the power is cut")
+	request_breaker.rpc_id(1)
+	_update_light()
+	music.update(0.25)
+	_check(power and music.track == Music.FLOOR, "lights back on, the quiet piece comes back")
+	p.global_position = Vector3(0, 0.5, 0)
+	music.update(0.25)
+	_check(music.track == Music.HOME and music.playing(), "back in our building the calm home piece plays")
+	p.global_position = p_was
+	music.update(0.25)
+	time_left = tl_was
+	var mbus := Music.bus_index()
+	var muted_now := music.toggle_mute()
+	_check(muted_now and AudioServer.is_bus_mute(mbus) and not AudioServer.is_bus_mute(0), "M mutes the music without muting anything else")
+	music.toggle_mute()
+	_check(not AudioServer.is_bus_mute(mbus), "and M again brings it back")
 	print("Carts:")
 	for c in carts():
 		c.free()
@@ -2228,6 +2675,226 @@ func _selftest() -> void:
 	for site in Specimen.CARTS.size():
 		looks_ok = looks_ok and String(Specimen.CARTS[site].label) != ""
 	_check(looks_ok and Specimen.CARTS[1].label == "Gurney" and Specimen.CARTS[2].label == "Shopping cart", "the hospital has gurneys and the mall has shopping carts")
+	print("Sparker:")
+	_check(Floors.sparkers(0) == 0 and Floors.sparkers(1) == 1 and Floors.sparkers(Floors.site_floors(3)[1]) == 2,
+		"none on the first floor, one on most floors, two deep in the mall and the park")
+	_spawn_by_power("sparker")
+	var spk: Specimen = null
+	for sp in specimens():
+		if sp.species == "sparker":
+			spk = sp
+	var bk_room: int = floor_info.parts.breaker.room
+	_check(spk != null and Floors.cell_of(floor_info.maze, spk.global_position) in _room_cells(bk_room),
+		"it spawns in the room with the breaker box")
+	var hp0 := hp_of(1)
+	p.global_position = spk.global_position + Vector3(1.2, -0.95, 0)
+	p.velocity = Vector3.ZERO
+	spk.zap_cd = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(spk.live() and spk.mood == 4 and hp_of(1) < hp0, "with the power on it shocks you up close (%d hp lost)" % roundi(hp0 - hp_of(1)))
+	hp[1] = MAX_HP
+	_place_near(p, spk)
+	request_stun.rpc_id(1, String(spk.name))
+	_check(spk.stun_left == 0.0, "the prod does nothing while the power is on")
+	set_power.rpc(false)   # as if someone flipped the breaker
+	_check(not power and not spk.live(), "cut the power and it goes dead")
+	hp0 = hp_of(1)
+	spk.zap_cd = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(hp_of(1) == hp0 and spk.mood != 4, "dead, it doesn't shock anyone")
+	_place_near(p, spk)
+	request_stun.rpc_id(1, String(spk.name))
+	_check(spk.stun_left > 0.0, "and now the prod stuns it")
+	request_grab.rpc_id(1, String(spk.name), true)
+	_check(1 in spk.held_by, "so you can carry it away")
+	request_grab.rpc_id(1, String(spk.name), false)
+	set_power.rpc(true)
+	spk.stun_left = 0.0
+	spk.global_position = Vector3(9.5, 1.0, 3.0)   # on the roof, outside the pen
+	_check(power and not spk.live(), "on the roof there's no building power, so it's safe there")
+	spk.free()
+	hp[1] = MAX_HP
+	print("Bloater:")
+	_check(Floors.bloaters(0) == 0 and Floors.bloaters(1) == 1 and Floors.bloaters(Floors.site_floors(1)[0]) == 2,
+		"none on the first floor, then one or two a floor")
+	var blo1 := specimen_spawner.spawn(["BL1", "bloater", p.get_hold_point()]) as Specimen
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(blo1.name), true)
+	for i in 20:
+		await get_tree().physics_frame
+	_check(1 in blo1.held_by and not blo1.is_stunned() and blo1.global_position.distance_to(p.get_hold_point()) < 2.0,   # it tugs a little against one person's grip
+		"one person can hold a Bloater even while it's awake (held %s, stunned %s, %.1f m away)"
+		% [1 in blo1.held_by, blo1.is_stunned(), blo1.global_position.distance_to(p.get_hold_point())])
+	var blo_stalker := specimen_spawner.spawn(["BL2", "stalker", blo1.global_position + Vector3(2.0, 0, 0)]) as Specimen
+	var blo_bank := credits
+	hp0 = hp_of(1)
+	request_grab.rpc_id(1, String(blo1.name), false)
+	_check(blo1.is_queued_for_deletion() and gas.size() == 1 and credits == blo_bank, "let go of it awake and it pops: the loot is gone")
+	_check(blo_stalker.is_stunned(), "the burst knocks out a Stalker standing in it")
+	await _wait(0.5)
+	_check(hp_of(1) < hp0, "standing in the gas hurts (%d hp lost in half a second)" % roundi(hp0 - hp_of(1)))
+	blo_stalker.free()
+	gas.clear()
+	hp[1] = MAX_HP
+	var blo2 := specimen_spawner.spawn(["BL3", "bloater", p.get_hold_point()]) as Specimen
+	await get_tree().physics_frame
+	blo2.stun_left = 3.0
+	request_grab.rpc_id(1, String(blo2.name), true)
+	request_grab.rpc_id(1, String(blo2.name), false)
+	_check(not blo2.is_queued_for_deletion() and gas.is_empty(), "a stunned Bloater is limp, so you can set it down")
+	blo2.stun_left = 0.0
+	_spawn_carts(active_floor)
+	var blo_cart := carts()[0]
+	blo2.global_position = blo_cart.global_position + Vector3(0.9, 0.5, 0)
+	request_grab.rpc_id(1, String(blo2.name), true)
+	request_grab.rpc_id(1, String(blo2.name), false)
+	for i in 3:
+		await get_tree().physics_frame
+	_check(not blo2.is_queued_for_deletion() and blo2.riding == blo_cart, "set it down awake beside a cart and it rides instead of popping")
+	await _wait(0.5)
+	_check(blo2.riding == blo_cart, "and it stays on the cart while awake")
+	for sp in [blo2]:
+		sp.free()
+	for c in carts():
+		c.free()
+	print("Copycat:")
+	_check(Floors.copycats(0) == 0 and Floors.copycats(1) == 0 and Floors.copycats(Floors.site_floors(3)[1]) == 2,
+		"none on the first two floors, then one or two a floor")
+	var cc_home := p.global_position
+	var cc_front := p.look_dir()
+	cc_front.y = 0.0
+	cc_front = cc_front.normalized()
+	p.torch_on = false
+	p.head.rotation = Vector3.ZERO
+	hp[1] = MAX_HP
+	var cc1 := specimen_spawner.spawn(["CC1", "copycat", cc_home + cc_front * 1.6 + Vector3(0, 0.6, 0)]) as Specimen
+	await _wait(0.5)
+	await get_tree().process_frame
+	_check(cc1.hidden() and cc1.disguise.visible and not cc1.pivot.visible and hud.target_lbl.text == "",
+		"it sits as a plain crate: no body, no name tag, nothing under the crosshair")
+	_check(hp_of(1) == MAX_HP, "it won't bite while you're looking at it")
+	p.torch = Player.TORCH_SECONDS
+	var cc_to := cc1.global_position - p.cam.global_position   # look down at the crate so the beam lands on it
+	p.head.rotation.x = -atan2(-cc_to.y, Vector2(cc_to.x, cc_to.z).length())
+	p.toggle_torch()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(cc1.mood == 6, "a flashlight beam on it shows its eyes")
+	p.torch_on = false
+	p.head.rotation.x = 0.0
+	p.head.rotation.y = PI
+	await _wait(0.3)
+	_check(hp_of(1) == MAX_HP - Specimen.BITE_DAMAGE and not cc1.hidden() and p.knock.length() > 1.0,
+		"turn your back on it and it bites (%d hp) and shoves you" % roundi(MAX_HP - hp_of(1)))
+	p.knock = Vector3.ZERO
+	p.head.rotation = Vector3.ZERO
+	var cc_d0 := cc1.global_position.distance_to(p.global_position)
+	await _wait(1.5)
+	_check(cc1.global_position.distance_to(p.global_position) > cc_d0 + 0.5 and not cc1.hidden(),
+		"then it runs off (%.1f m to %.1f m, mood %d)" % [cc_d0, cc1.global_position.distance_to(p.global_position), cc1.mood])
+	p.global_position = stand
+	cc1.hide_t = 0.1
+	await _wait(0.3)
+	_check(cc1.hidden(), "once nobody is near it hides again")
+	p.global_position = cc_home
+	p.velocity = Vector3.ZERO
+	cc1.global_position = cc_home + cc_front * 1.6 + Vector3(0, 0.6, 0)
+	cc1.linear_velocity = Vector3.ZERO
+	await _wait(0.2)
+	request_stun.rpc_id(1, String(cc1.name))
+	await get_tree().physics_frame
+	_check(cc1.is_stunned() and not cc1.hidden(), "a prod on the right crate knocks it out of its disguise")
+	request_grab.rpc_id(1, String(cc1.name), true)
+	_check(1 in cc1.held_by, "and then it can be grabbed like any loot")
+	request_grab.rpc_id(1, String(cc1.name), false)
+	cc1.free()
+	_spawn_mid_room("copycat")
+	var cc2: Specimen = null
+	for sp in specimens():
+		if sp.species == "copycat":
+			cc2 = sp
+	await get_tree().physics_frame
+	_check(cc2 != null and cc2.hidden() and cc2.global_position.distance_to(p.global_position) >= 11.0,
+		"new ones start hidden in the middle of a room, away from the crew")
+	if cc2:
+		cc2.free()
+	hp[1] = MAX_HP
+	print("Burrower:")
+	_check(Floors.burrowers(0) == 0 and Floors.burrowers(Floors.site_floors(0).back()) == 1
+		and Floors.burrowers(Floors.site_floors(3).back()) == 2 and Floors.burrowers(Floors.site_floors(3)[0]) == 0,
+		"only in the bottom floors of each building, two in the park's deepest")
+	var bur_home := p.global_position
+	var bur_front := p.look_dir()
+	bur_front.y = 0.0
+	bur_front = bur_front.normalized()
+	var bur1 := specimen_spawner.spawn(["BU1", "burrower", bur_home + bur_front * 6.0 + Vector3(0, 0.45, 0)]) as Specimen
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	_check(bur1.underground() and bur1.mound.visible and not bur1.pivot.visible and bur1.collision_layer == 0,
+		"it starts under the floor: only a bulge in the floor shows, and you walk right over it")
+	request_stun.rpc_id(1, String(bur1.name))
+	request_grab.rpc_id(1, String(bur1.name), true)
+	_check(not bur1.is_stunned() and not 1 in bur1.held_by, "under the floor it can't be prodded or grabbed")
+	for i in 60:   # walking pace back and forth
+		p.global_position = bur_home + bur_front * (0.06 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+	_check(bur1.underground() and not bur1.dig_heard, "walking is quiet: it doesn't come")
+	var bur_erupted := false
+	for i in 240:   # sprinting on the spot
+		p.global_position = bur_home + bur_front * (0.2 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+		if not bur1.underground():
+			bur_erupted = true
+			break
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	_check(bur_erupted and hp_of(1) == MAX_HP - Specimen.ERUPT_DAMAGE and p.knock.length() > 1.0,
+		"run and it tunnels over and bursts up under you (%d hp)" % roundi(MAX_HP - hp_of(1)))
+	p.knock = Vector3.ZERO
+	hp[1] = MAX_HP
+	request_stun.rpc_id(1, String(bur1.name))
+	_check(bur1.is_stunned(), "once it's up, a prod knocks it out")
+	bur1.stun_left = 0.0
+	bur1.surface_t = 0.05
+	await _wait(0.2)
+	_check(bur1.underground(), "left alone, it digs back down")
+	bur1.global_position = bur_home + bur_front * 8.0 + Vector3(0, 0.45, 0)
+	for i in 4:   # a few running steps, then gone
+		p.global_position = bur_home + bur_front * (0.2 if i % 2 == 0 else 0.0)
+		await get_tree().physics_frame
+	var bur_spot := p.global_position
+	p.global_position = stand
+	for i in 240:
+		await get_tree().physics_frame
+		if not bur1.underground():
+			break
+	_check(not bur1.underground() and Vector2(bur1.global_position.x - bur_spot.x, bur1.global_position.z - bur_spot.z).length() < 1.0
+		and hp_of(1) == MAX_HP, "make noise and stop: it comes up where it heard you, and nobody gets hurt (%s, %.1f m off, %d hp)"
+		% ["up" if not bur1.underground() else "still under", Vector2(bur1.global_position.x - bur_spot.x, bur1.global_position.z - bur_spot.z).length(), roundi(hp_of(1))])
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	bur1.dig()
+	bur1.global_position = bur_home + bur_front * 10.0 + Vector3(0, 0.45, 0)
+	bait_left = 1
+	request_bait.rpc_id(1)
+	await get_tree().process_frame
+	_check(bait_left == 0 and baits.size() == 1 and bait_nodes.size() == 1, "drop Food Bait (G) and it lies on the floor")
+	var bur_bait: Vector3 = baits[0][1]
+	p.global_position = stand
+	for i in 300:
+		await get_tree().physics_frame
+		if not bur1.underground():
+			break
+	_check(not bur1.underground() and Vector2(bur1.global_position.x - bur_bait.x, bur1.global_position.z - bur_bait.z).length() < 1.0
+		and baits.is_empty() and bur1.surface_t > Specimen.SURFACE_TIME, "a Burrower smells it, comes up quietly and eats it, staying up longer")
+	await get_tree().process_frame
+	_check(bait_nodes.is_empty(), "the eaten bait is gone for everyone")
+	p.global_position = bur_home
+	p.velocity = Vector3.ZERO
+	bur1.free()
 	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
 	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
 	await _wait(0.1)
@@ -2754,6 +3421,51 @@ func _selftest() -> void:
 			glass += 1
 	_check(glass > 100 and glass < Textures.SIZE * 2 - 100, "the building texture has both windows and wall")
 	_check(Textures.surface("", Color(0.5, 0.5, 0.5)).albedo_texture != null and Textures.surface("facade:3", Color(0.2, 0.2, 0.2)) is ShaderMaterial, "plain surfaces get a texture and buildings get the window shader")
+	var photos_ok := true
+	var crew_holder := Node3D.new()
+	add_child(crew_holder)
+	var crew_rig := Crew.build(crew_holder, Color(0.9, 0.5, 0.1))
+	var crew_parts := crew_holder.find_children("*", "MeshInstance3D", true, false).size()
+	var hip0: float = (crew_rig.hips[0] as Node3D).rotation.x
+	for k in 10:
+		Crew.animate(crew_rig, 0.05, 4.0, false)
+	var walked := absf((crew_rig.hips[0] as Node3D).rotation.x - hip0) > 0.05
+	for k in 30:
+		Crew.animate(crew_rig, 0.05, 0.0, true)
+	_check(crew_parts >= 40 and walked and (crew_rig.shoulders[0] as Node3D).rotation.x > 1.0
+		and Crew.bounds_ok(crew_holder),
+		"each crew member has a full suited body (%d parts) that walks and lifts its arms to carry" % crew_parts)
+	crew_holder.free()
+	for pk in Textures.PHOTO:
+		var ph := Textures.photo(pk)
+		photos_ok = photos_ok and ph.size() == 2 and ph[0].get_width() <= 512 and ph[1].get_width() <= 256
+	_check(photos_ok, "every Poly Haven texture loads and stays small (512 px colour, 256 px normal)")
+	var tile_m: StandardMaterial3D = Textures.surface("floor_tile", Color(0.7, 0.8, 0.8))
+	_check(tile_m.albedo_texture == Textures.photo("floor_tile")[0] and tile_m.normal_enabled, "tile floors use the photo texture, tinted by the room's colour")
+	var floors_ok := true
+	for rk in FloorPlan.KINDS:
+		var fk := String(FloorPlan.FLOOR_SURFACE.get(FloorPlan.KINDS[rk].fk, FloorPlan.KINDS[rk].fk))
+		floors_ok = floors_ok and (Textures.PHOTO.has(fk) or fk == "paint")   # the funhouse floor is glossy paint
+	for sr in FloorPlan.SITE_ROOMS:
+		floors_ok = floors_ok and Textures.PHOTO.has(String(sr.get("hall_floor", "floor_tile")))
+	_check(floors_ok, "every room and hallway floor has a photo surface (the funhouse keeps its glossy paint)")
+	var models_ok := true
+	for mk in Props.MODELS:
+		models_ok = models_ok and Props.model_scene(mk) != null and Props.ITEMS.has(mk)
+	_check(models_ok, "every Poly Haven model loads and has a furniture entry")
+	var mroot := Node3D.new()
+	add_child(mroot)
+	var mrng := RandomNumberGenerator.new()
+	Props.place(mroot, "barrel", Vector3(500, 0, 500), Vector3.RIGHT, Vector3.BACK, mrng)
+	var m_vis := 0
+	var m_solid := 0
+	for c in mroot.get_children():
+		if c.name.begins_with("Model_"):
+			m_vis += 1
+		elif c is StaticBody3D and c.find_children("*", "MeshInstance3D").is_empty():
+			m_solid += 1
+	_check(m_vis == 1 and m_solid == 1 and mroot.get_child_count() == 2, "a barrel shows its model and keeps an invisible solid box, with no grey box left behind")
+	mroot.queue_free()
 	_check(not (Textures.surface("", Color.RED, 2.0) as StandardMaterial3D).albedo_texture, "glowing things stay plain and bright")
 	var rm := Textures.rock_mesh(10.0, 3, 0.3)
 	var rmin := 1e9
@@ -2832,6 +3544,102 @@ func _selftest() -> void:
 	tick_run(0.2)
 	_check(not hud.menu_btns.has("day") and not hud.menu_btns.has("run"), "there is no restart-the-day or restart-the-run button")
 	_check(hud.menu_btns.has("title") and hud.menu_btns.has("resume") and hud.menu_btns.has("quit"), "the menu offers Resume, Main menu and Quit")
+	hud.open_menu()
+	hud.menu_btns.credits.pressed.emit()
+	var credits_body := hud.credits_root.find_child("Body", true, false) as Label
+	_check(hud.credits_open and credits_body != null and credits_body.text.contains("Godot Engine") and credits_body.text.contains("Permission is hereby granted"),
+		"the menu has a Credits screen naming every source and license, the engine's included")
+	toggle_menu()
+	_check(not hud.credits_open and hud.menu_open, "Esc backs out of the credits")
+	hud.close_menu()
+	_check(Credits.missing().is_empty() and Credits.incomplete().is_empty(),
+		"every file under assets/ has a credits entry with its author, source and license %s" % str(Credits.missing() + Credits.incomplete()))
+	_check(Sfx.missing().is_empty(), "every sound the game names is in assets/sounds/ %s" % str(Sfx.missing()))
+	var snd_ok := true
+	var snd_bytes := 0
+	for k in Sfx.SOUNDS:
+		for f in Sfx.SOUNDS[k]:
+			var snd_st := load(Sfx.DIR + String(f) + ".ogg") as AudioStreamOggVorbis
+			snd_ok = snd_ok and snd_st != null and snd_st.get_length() > 0.05 and snd_st.get_length() < 2.0
+			var fa := FileAccess.open(Sfx.DIR + String(f) + ".ogg", FileAccess.READ)
+			snd_bytes += fa.get_length() if fa else 0
+	_check(snd_ok, "every sound loads and is a short clip (under 2 s)")
+	_check(snd_bytes < 500 * 1024, "all the sounds together stay small (%d KB)" % (snd_bytes / 1024))
+	var amb_ok := true
+	var amb_bytes := 0
+	var amb_names: Array = Ambience.BEDS + [Ambience.DARK] + Ambience.ONE_SHOTS
+	for rk in Ambience.ROOMS:
+		amb_names.append(Ambience.ROOMS[rk][0])
+	for an in amb_names:
+		var ast := ambience.stream(an)
+		amb_ok = amb_ok and ast != null and ast.get_length() > 0.2 and (ast.loop != Ambience.ONE_SHOTS.has(an))
+	for an in DirAccess.get_files_at(Ambience.DIR):
+		if an.ends_with(".ogg"):
+			var afa := FileAccess.open(Ambience.DIR + an, FileAccess.READ)
+			amb_bytes += afa.get_length() if afa else 0
+	_check(amb_ok, "every background sound loads, and the loops loop")
+	var loud_ok := true
+	for site_i in 4:
+		var deep_f: int = Floors.site_floors(site_i)[-1]
+		var dplan := Floors.plan_for(deep_f, 777 + site_i)
+		var dcent := Ambience.room_centres(dplan)
+		var n_mach := 0
+		for ri in dplan.rooms.size():
+			var rk: String = dplan.rooms[ri].kind
+			if Ambience.ROOMS.has(rk) and Ambience.ROOMS[rk][1] and dcent.has(ri):
+				n_mach += 1
+		loud_ok = loud_ok and n_mach > 0 and dcent.size() == dplan.rooms.size()
+	_check(loud_ok, "the bottom floor of every building has a machine room you can hear (a boiler at least)")
+	_check(amb_bytes > 0 and amb_bytes < 350 * 1024, "the background sounds stay small (%d KB)" % (amb_bytes / 1024))
+	var mus_ok := true
+	var mus_bytes := 0
+	for mn in [Music.HOME, Music.FLOOR, Music.DANGER]:
+		var mst := music.stream(mn)
+		mus_ok = mus_ok and mst != null and mst.loop and mst.get_length() > 60.0
+		var mfa := FileAccess.open(Music.path(mn), FileAccess.READ)
+		mus_bytes += mfa.get_length() if mfa else 0
+	_check(mus_ok, "all three music pieces load, run over a minute and loop")
+	_check(mus_bytes > 0 and mus_bytes < 1400 * 1024, "the music stays small (%d KB)" % (mus_bytes / 1024))
+	var voices_ok := true
+	for sp in Specimen.SPECIES:
+		voices_ok = voices_ok and (Specimen.SPECIES[sp].has("cart") or Sfx.VOICES.has(sp))
+	_check(voices_ok, "every monster has its own voice")
+	var body_ok := true
+	var feet_ok := true
+	var fit_ok := true
+	var moves_ok := true
+	var body_notes := []
+	var body_mat := StandardMaterial3D.new()
+	for sp in ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "burrower", "stalker"]:
+		var sz := 1.0
+		var test_pivot := Node3D.new()
+		add_child(test_pivot)
+		var test_rig := Creatures.build(test_pivot, sp, sz, body_mat)
+		var n_parts := test_pivot.find_children("*", "MeshInstance3D", true, false).size()
+		body_ok = body_ok and n_parts >= 5
+		var bb := Creatures.bounds(test_pivot)
+		var bottom := bb.position.y
+		var half := maxf(maxf(-bb.position.x, bb.end.x), maxf(-bb.position.z, bb.end.z))
+		# Everything but the hovering Glimmer stands on the floor (the box's bottom is at -size/2).
+		feet_ok = feet_ok and bottom > -0.56 * sz and (sp == "glimmer" or bottom < -0.44 * sz)
+		fit_ok = fit_ok and half < 1.0 * sz
+		body_notes.append("%s %d parts, feet %.2f, reach %.2f" % [sp, n_parts, bottom, half])
+		if not (test_rig.walk as Array).is_empty():
+			var leg: Node3D = test_rig.walk[0][0]
+			var leg_was := leg.rotation
+			for _i in 4:
+				Creatures.animate(test_rig, 0.05, 3.0, false, false)
+			var leg_ok := leg.rotation.distance_to(leg_was) > 0.01
+			moves_ok = moves_ok and leg_ok
+			if not leg_ok:
+				body_notes.append("%s legs still" % sp)
+		elif sp != "glimmer" and sp != "bloater":
+			moves_ok = false
+		test_pivot.free()
+	_check(body_ok, "every monster has a real body of its own (5+ parts each)")
+	_check(feet_ok, "every walking monster's feet touch the floor and the Glimmer floats just above it" + ("" if feet_ok else " " + "; ".join(body_notes)))
+	_check(fit_ok, "no monster's body sticks far out of the box it collides with")
+	_check(moves_ok, "monsters move their legs when they walk" + ("" if moves_ok else " " + "; ".join(body_notes)))
 	_check(not InputMap.has_action("restart"), "and no restart key")
 	toggle_menu()
 	_check(hud.menu_open and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "Esc opens the menu")
@@ -2953,11 +3761,17 @@ func _selftest() -> void:
 	var capped := credits
 	request_buy.rpc_id(1, "daylight")
 	_check(daylight_bought == 2 and credits == capped, "Floodlights are limited to twice a day")
+	for i in 4:
+		request_buy.rpc_id(1, "bait")
+	_check(bait_bought == 3 and bait_left == 3, "Food Bait: up to three a day, shared by the crew")
+	request_bait.rpc_id(1)
+	_check(bait_left == 3 and baits.is_empty(), "bait can't be dropped on the roof")
 	earned_today = quota()
 	time_left = 0.1
 	tick_run(0.2)
 	tick_run(SUMMARY_SECONDS + 0.1)
 	_check(day == 3 and daylight_bought == 0, "the daily Floodlight limit resets each day")
+	_check(bait_bought == 0 and bait_left == 0, "leftover bait spoils overnight")
 	new_run()
 	_check(upgrades.is_empty(), "a new run clears every upgrade")
 	print("Intro cinematic:")
@@ -2991,6 +3805,11 @@ func _selftest() -> void:
 	_check(intro.swarm.all(func(c): return not c.node.visible) or intro.is_queued_for_deletion(),
 		"every alien has gone inside by the end")
 	_check(intro.is_queued_for_deletion() and p.cam.h_offset == 0.0, "intro cleans up and stops the screen shake")
+	var heard_all := true
+	for k in ["door_close", "door_open", "door_smash", "breaker_off", "breaker_on", "cart_strap", "torch", "spark_zap", "gas_pop", "copycat_reveal", "burrow_dig", "burrow_erupt", "explosion", "blink", "skitter_hurt"]:
+		heard_all = heard_all and Sfx.counts.has(k)
+	_check(heard_all, "doors, breakers, carts, flashlights and every monster trick made their sounds during these tests")
+	_check(int(Sfx.counts.get("player_hit", 0)) < 30, "a hit that lasts (gas, shocks) makes a sound now and then, not every frame (%d)" % int(Sfx.counts.get("player_hit", 0)))
 	print("Restaurant, dinner and the opening:")
 	var dn_rest := Level.restaurant
 	var dn_cab: Dictionary = Level.roof_cab
@@ -3079,6 +3898,7 @@ func _selftest() -> void:
 	tick_run(0.1)
 	await get_tree().physics_frame
 	var dn_intro := get_node_or_null("Intro")
+	hud._refresh_broadcast()   # the HUD redraws on idle frames; don't depend on one landing first
 	_check(phase == Phase.BRIEFING and phase_t > BRIEFING_SECONDS and dn_rest.evening_t >= 0.0 and dn_intro != null and not hud.bc_root.visible,
 		"when the broadcast ends the asteroid comes and the day-one countdown starts")
 	if dn_intro != null:
@@ -3157,7 +3977,127 @@ func _selftest() -> void:
 	new_run(BRIEFING_SECONDS)
 	await get_tree().physics_frame
 	print("SELFTEST: %s" % ("PASS" if test_failures == 0 else "%d FAILED" % test_failures))
+	for n in get_tree().root.find_children("*", "", true, false):   # quit with no sound still playing
+		if n is AudioStreamPlayer or n is AudioStreamPlayer3D:
+			n.stop()
+			n.stream = null
+	ambience._streams.clear()
+	music._streams.clear()
+	# The audio thread lets go of a stopped sound a moment later, so give it that moment.
+	await get_tree().create_timer(0.5).timeout
 	get_tree().quit(0 if test_failures == 0 else 1)
+
+
+## Close-ups of every monster's body, mid-stride, in a lit hallway:
+## SHOT_DIR=... godot --path . -- --shot-monsters
+func _shot_monsters() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	var f: int = Floors.site_floors(0)[0]
+	_build_floor(f, 4242 + f)
+	for sp in specimens():
+		sp.free()
+	for c in carts():
+		c.free()
+	var at := Floors.cell_center(Vector2i(0, 1))
+	p.global_position = at + Vector3(0, 0.05, 0)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI   # looking down the hallway (+Z)
+	p.head.rotation.x = -0.42
+	hud.visible = false
+	await _wait(0.2)
+	var names := ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "burrower", "stalker"]
+	var i := 0
+	for n in names:
+		var size: float = Specimen.SPECIES[n].size
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var spot := p.global_position + fwd * (1.4 + size * 1.1)
+		var s := specimen_spawner.spawn(["SHOT%d" % i, n, Vector3(spot.x, p.global_position.y + size * 0.5 + 0.02, spot.z)]) as Specimen
+		s.set_physics_process(false)
+		s.set_process(false)
+		s.freeze = true
+		s.mood = 0
+		s.tag.visible = false
+		if s.disguise:
+			s.disguise.visible = false
+		if s.mound:
+			s.mound.visible = false
+		s.pivot.visible = true
+		s.pivot.rotation.y = PI - 0.7   # three-quarter view, facing the camera
+		for k in 4:
+			Creatures.animate(s.rig, 0.05, 3.0, false, false)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/monster_%s.png" % [dir, n])
+		s.free()
+		i += 1
+	# Two crew members: one walking, one carrying, in two suit colours.
+	for pose in 2:
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var holder := Node3D.new()
+		add_child(holder)
+		holder.global_position = p.global_position + fwd * 2.2
+		holder.rotation.y = p.rotation.y + PI - 0.6
+		var suit := Color.from_hsv(0.08 + 0.5 * pose, 0.6, 0.8)
+		var crig := Crew.build(holder, suit)
+		var hd := Node3D.new()
+		hd.position.y = 1.6
+		holder.add_child(hd)
+		Crew.helmet(hd, suit)
+		for k2 in 6:
+			Crew.animate(crig, 0.06, 3.5 if pose == 0 else 1.0, pose == 1)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/crew_%d.png" % [dir, pose])
+		holder.free()
+	get_tree().quit(0)
+
+
+## Close-ups of the furniture that has a real model, each standing in a hallway with its box
+## collision drawn as a wire frame: SHOT_DIR=... godot --path . -- --shot-props
+func _shot_props() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	var f: int = Floors.site_floors(0)[0]
+	_build_floor(f, 4242 + f)
+	for sp in specimens():
+		sp.free()
+	for c in carts():
+		c.free()
+	var at := Floors.cell_center(Vector2i(0, 1))
+	p.global_position = at + Vector3(0, 0.05, 0)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI
+	p.head.rotation.x = -0.3
+	hud.visible = false
+	await _wait(0.2)
+	var rng := RandomNumberGenerator.new()
+	for item in Props.MODELS:
+		var fwd := -p.cam.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var holder := Node3D.new()
+		floor_info.root.add_child(holder)
+		var wallp := p.global_position + fwd * 3.4
+		wallp.y = Floors.EXP_Y
+		var side := Vector3(fwd.z, 0, -fwd.x)
+		Props.place(holder, item, wallp + side * 0.6, side, -fwd.rotated(Vector3.UP, 0.5), rng)
+		await _wait(0.3)
+		get_viewport().get_texture().get_image().save_png("%s/prop_%s.png" % [dir, item])
+		holder.free()
+	get_tree().quit(0)
 
 
 ## Screenshots of the HUD in each phase of a run (for checking the layout).
@@ -3171,6 +4111,7 @@ func _shot_floors() -> void:
 	await _wait(1.0)
 	var p := local_player()
 	time_left = DAY_SECONDS
+	hud.visible = false   # just the floor in these pictures
 	for site in Level.SITES.size():
 		var f: int = Floors.site_floors(site)[0]
 		_build_floor(f, 4242 + f)
@@ -3179,9 +4120,15 @@ func _shot_floors() -> void:
 		_spawn_carts(f)   # parked down the hallway in the first view
 		var plan: Dictionary = floor_info.maze
 		var views: Array = [[Floors.cell_center(Vector2i(0, 0)), Vector3(0, 0, 1)]]
+		# The mall's centre court and the park's carousel, seen from down the concourse or midway.
+		for sp in Attractions.spots(plan):
+			if sp[1] == "fountain" or sp[1] == "carousel":
+				var at := Vector3(sp[0].x * Floors.CELL, Floors.EXP_Y, sp[0].y * Floors.CELL)
+				views.append([at + Vector3(-9.5, 0, 1.5), Vector3(1, 0, -0.15).normalized()])
+				views.append([at + Vector3(7.5, 0, -2.0), Vector3(-1, 0, 0.3).normalized()])
 		var shown := {}
 		for r in plan.rooms:
-			if views.size() >= 4 or shown.has(r.kind):
+			if views.size() >= 5 or shown.has(r.kind):
 				continue
 			shown[r.kind] = true
 			# Stand in the doorway looking into the room.

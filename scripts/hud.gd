@@ -31,6 +31,8 @@ var elevator_list: VBoxContainer
 var elevator_title: Label
 var elevator_open := false
 var menu_root: Control
+var credits_root: Control
+var credits_open := false
 var menu_open := false
 var menu_note: Label
 var menu_btns := {}
@@ -106,11 +108,12 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nG: drop Food Bait (lures a Burrower up)\nM: music on or off\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
 	_build_pause()
+	_build_credits()
 	_build_table_menu()
 	_build_broadcast()
 	_build_tv()
@@ -288,7 +291,7 @@ func refresh_tv() -> void:
 	for c in tv_list.get_children():
 		tv_list.remove_child(c)
 		c.queue_free()
-	for sp in ["skitter", "brute", "glimmer", "stalker"]:
+	for sp in ["skitter", "brute", "glimmer", "sparker", "bloater", "copycat", "burrower", "stalker"]:
 		var d: Dictionary = Specimen.SPECIES[sp]
 		var bounty := "no bounty" if int(d.value) == 0 else "$%d" % int(d.value)
 		var b := Button.new()
@@ -406,6 +409,7 @@ func _build_pause() -> void:
 	v.add_child(menu_note)
 	var defs := [
 		["resume", "Resume", func(): game.close_menu()],
+		["credits", "Credits", func(): open_credits()],
 		["title", "Main menu", func(): game.return_to_title()],
 		["quit", "Quit game", func(): get_tree().quit()],
 	]
@@ -421,6 +425,47 @@ func _build_pause() -> void:
 	foot.add_theme_font_size_override("font_size", 14)
 	foot.modulate = Color(1, 1, 1, 0.7)
 	v.add_child(foot)
+
+
+## The credits: who made what, where it came from, and its license. Reached from the title
+## screen and the Esc menu.
+func _build_credits() -> void:
+	credits_root = ColorRect.new()
+	(credits_root as ColorRect).color = Color(0, 0, 0, 0.75)
+	credits_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_root.visible = false
+	credits_root.z_index = 10
+	add_child(credits_root)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_root.add_child(center)
+	var v := _panel(center)
+	var title := Label.new()
+	title.text = "CREDITS"
+	title.add_theme_font_size_override("font_size", 34)
+	v.add_child(title)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(640, 420)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	var body := Label.new()
+	body.name = "Body"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD
+	body.custom_minimum_size.x = 610
+	body.add_theme_font_size_override("font_size", 15)
+	body.text = Credits.text()
+	scroll.add_child(body)
+	v.add_child(_button("Close", func(): close_credits()))
+
+
+func open_credits() -> void:
+	credits_open = true
+	credits_root.visible = true
+
+
+func close_credits() -> void:
+	credits_open = false
+	credits_root.visible = false
 
 
 func open_menu() -> void:
@@ -552,7 +597,7 @@ func refresh_shop() -> void:
 		var info := VBoxContainer.new()
 		info.custom_minimum_size.x = 420
 		var name_lbl := Label.new()
-		var tag := "  (bought today: %d / %d)" % [lvl, Shop.max_level(id)] if id == "daylight" \
+		var tag := "  (bought today: %d / %d)" % [lvl, Shop.max_level(id)] if id in Shop.DAILY \
 			else "  Lv %d / %d" % [lvl, Shop.max_level(id)]
 		name_lbl.text = item.title + tag
 		name_lbl.add_theme_font_size_override("font_size", 20)
@@ -613,7 +658,7 @@ func _build_menu() -> Control:
 	title.add_theme_font_size_override("font_size", 48)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Prototype 1: capture & haul  ·  build 17"
+	sub.text = "Prototype 1: capture & haul  ·  build 39"
 	v.add_child(sub)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -639,6 +684,10 @@ func _build_menu() -> Control:
 	join_btn.text = "  Join  "
 	join_btn.pressed.connect(func(): join_pressed.emit(ip_edit.text.strip_edges()))
 	buttons.add_child(join_btn)
+	var credits_btn := Button.new()
+	credits_btn.text = "  Credits  "
+	credits_btn.pressed.connect(func(): open_credits())
+	buttons.add_child(credits_btn)
 	v.add_child(buttons)
 	status_lbl = Label.new()
 	v.add_child(status_lbl)
@@ -712,8 +761,9 @@ func _top_text() -> String:
 	var met := "   QUOTA MET" if g.earned_today >= g.quota() else ""
 	var crew := g.players_root.get_child_count()
 	var alive := g.alive_players().size()
-	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
-		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
+	var bait := "   ·   Bait: %d (G)" % g.bait_left if g.bait_left > 0 else ""
+	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d%s" % [
+		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew, bait]
 
 
 func _banner_text() -> String:
@@ -805,7 +855,7 @@ func _process(delta: float) -> void:
 			held.spec.label, held.spec.value, n, state]
 		return
 	var t := p.look_target(Player.GRAB_RANGE + 1.0)
-	if t == null:
+	if t == null or t.hidden():   # a hidden Copycat looks like any other crate
 		target_lbl.text = ""
 	elif t.is_cart:
 		target_lbl.text = "%s  %s\n%s" % [t.spec.label.to_upper(), "empty" if t.load_n == 0 else "%d of %d strapped on" % [t.load_n, Specimen.CART_MAX],

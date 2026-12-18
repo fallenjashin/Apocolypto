@@ -13,6 +13,22 @@ const SPECIES := {
 		"speed": 2.5, "stun": 9.0, "struggle": 1700.0, "value": 150, "temper": "territorial"},
 	"glimmer": {"label": "Glimmer", "color": Color(0.5, 0.6, 1.0), "size": 0.5, "mass": 10.0,
 		"speed": 10.0, "stun": 3.5, "struggle": 1500.0, "value": 350, "temper": "shy", "volatile": true, "blinker": true},
+	# Lives on the building's power: while the floor has power it shocks anyone close and the prod
+	# does nothing. Cut the breaker first.
+	"sparker": {"label": "Sparker", "color": Color(1.0, 0.85, 0.2), "size": 0.7, "mass": 25.0,
+		"speed": 3.0, "stun": 6.0, "struggle": 1200.0, "value": 220, "temper": "charged"},
+	# Harmless and slow, and one person can carry it even awake. Let go of it while it's awake
+	# and it pops into a cloud of gas (which also knocks out Stalkers).
+	"bloater": {"label": "Bloater", "color": Color(0.9, 0.55, 0.75), "size": 1.0, "mass": 30.0,
+		"speed": 2.0, "stun": 3.0, "struggle": 500.0, "value": 180, "temper": "fragile"},
+	# Sits still disguised as a crate. Walk past with your back to it and it bites, then runs
+	# and hides again. A flashlight shows its eyes; a prod on the right crate catches it.
+	"copycat": {"label": "Copycat", "color": Color(0.35, 0.75, 0.7), "size": 0.8, "mass": 20.0,
+		"speed": 6.0, "stun": 5.0, "struggle": 1400.0, "value": 260, "temper": "mimic"},
+	# Travels under the floor toward the sound of running feet and bursts up under a runner.
+	# Make noise, then go quiet: it surfaces where it last heard you, and that's the moment to prod it.
+	"burrower": {"label": "Burrower", "color": Color(0.6, 0.45, 0.3), "size": 0.9, "mass": 35.0,
+		"speed": 2.5, "stun": 5.0, "struggle": 1600.0, "value": 300, "temper": "burrow"},
 	# Not loot: a hunter that stalks the crew. It can be stunned but never captured or sold.
 	"stalker": {"label": "Stalker", "color": Color(0.16, 0.1, 0.2), "size": 1.1, "mass": 60.0,
 		"speed": 5.4, "stun": 4.0, "struggle": 0.0, "value": 0, "temper": "hunter", "hostile": true},
@@ -38,6 +54,10 @@ const INFO := {
 	"skitter": {"blurb": "small, fast and jumpy"},
 	"brute": {"blurb": "huge, slow and territorial"},
 	"glimmer": {"blurb": "rare, blinks away, unstable"},
+	"sparker": {"blurb": "lives on the building's power"},
+	"bloater": {"blurb": "slow and gentle, pops if you drop it"},
+	"copycat": {"blurb": "hides as a crate, bites from behind"},
+	"burrower": {"blurb": "under the floor, hunts running feet"},
 	"stalker": {"blurb": "a hunter. Can't be captured"},
 	"cart": {"blurb": "push it; it carries two stunned specimens"},
 }
@@ -48,6 +68,10 @@ const TEMPERS := {
 	"territorial": {"name": "TERRITORIAL", "hint": "Ignores you until stunned, then hunts whoever stunned it."},
 	"hunter": {"name": "HUNTER", "hint": "Hunts the crew and hits hard. A prod stuns it for 4 s. It can't be captured."},
 	"shy": {"name": "SHY", "hint": "Blinks away when you close in. Hold a flashlight beam (F) on it to freeze it. Blows up if it wakes un-stunned."},
+	"charged": {"name": "CHARGED", "hint": "While the floor has power it shocks anyone close and shrugs off the prod. Cut the breaker (E) first."},
+	"fragile": {"name": "FRAGILE", "hint": "One person can carry it. Let go while it's awake and it pops into gas, unless you set it beside a cart. The gas knocks out Stalkers."},
+	"burrow": {"name": "BURROW", "hint": "Hunts running feet from under the floor. Stop running and it comes up where it last heard you. Prod it before it digs back down."},
+	"mimic": {"name": "MIMIC", "hint": "Hides as a crate and bites anyone who turns their back on it. Real furniture stands against walls. A flashlight shows its eyes."},
 	"cart": {"name": "CART", "hint": "Hold right click to push. Drop a stunned specimen beside it to strap it on (two at most)."},
 }
 const STALK_DAMAGE := 25.0    # four hits kill
@@ -63,6 +87,29 @@ const CHARGE_SPEED := 1.8     # a provoked Brute's speed multiplier (it is slowe
 const CHARGE_TIME := 10.0     # how long it hunts before calming down
 const SLAM_DIST := 1.6
 const SLAM_PUSH := 9.0
+const ZAP_RADIUS := 2.2       # a live Sparker shocks everyone this close...
+const ZAP_DAMAGE := 12.0      # ...for this much...
+const ZAP_EVERY := 1.0        # ...this often, and makes holders let go
+const ZAP_PUSH := 6.0
+const BITE_DIST := 2.0        # a hidden Copycat bites someone this close with their back to it...
+const BITE_DAMAGE := 15.0
+const BITE_PUSH := 7.0
+const BITE_BACK := 0.3        # ..."back to it" means their view is this far from facing it (dot product)
+const HIDE_AFTER := 6.0       # it runs this long after biting or waking, then hides again once nobody is near
+const HIDE_CLEAR := 8.0
+const BASE_GLOW := 0.15        # how much a calm specimen glows in the dark (enough to spot, not a toy)
+## Each species' skin: [Textures.PHOTO kind, copies across a body part, roughness].
+const SKINS := {"skitter": ["hide", 2.0, 0.45], "brute": ["hide", 2.5, 0.85], "sparker": ["metal", 1.5, 0.4],
+	"bloater": ["hide", 1.5, 0.6], "copycat": ["wood", 1.5, 0.7], "burrower": ["hide", 2.5, 0.9],
+	"stalker": ["hide", 3.0, 0.65]}
+const DIG_SPEED := 5.0         # how fast a Burrower moves under the floor (a sprint outruns it)
+const HEAR_RANGE := 16.0      # it hears a running player this far away...
+const LOUD_SPEED := 6.0       # ...when they move faster than this (sprinting; walking or carrying is quiet)
+const ERUPT_DIST := 1.2       # it bursts up under a runner this close
+const ERUPT_DAMAGE := 20.0
+const ERUPT_PUSH := 6.0
+const BAIT_EAT_TIME := 10.0   # seconds a Burrower stays up eating Food Bait
+const SURFACE_TIME := 4.0     # seconds it stays up, awake, before digging back down
 const SHY_LIGHTS := 1         # how many flashlight beams freeze a Shy specimen (see Player.TORCH_*)
 const FUSE_TIME := 3.0        # volatile specimens: seconds from waking up to exploding
 const BOOM_RADIUS := 7.0
@@ -93,6 +140,18 @@ var blink_t := 0.0           # server: >0 while the warning flicker plays
 var blink_cd := 0.0
 var fuse_t := 0.0           # synced: >0 means about to explode (volatile species only)
 var home := Vector3.ZERO
+var zap_cd := 0.0           # server: a live Sparker's time until its next shock
+var glow: OmniLight3D       # Sparkers only: lit while live, so you can see the danger
+var dig_to := NO_PLAN       # server, Burrowers: where it is heading under the floor
+var dig_bait := -1          # server, Burrowers: the id of the Food Bait it is heading for, or -1
+var dig_heard := false      # server, Burrowers: true when dig_to is where it heard running (not a wander)
+var surface_t := 0.0        # server, Burrowers: seconds above ground left
+var heard := {}             # server, Burrowers: peer id -> last position, to tell who is running
+var mound: Node3D           # Burrowers only: the bulge in the floor that shows where it is
+var base_layer := 1
+var hide_t := 0.0           # server, Copycats: seconds of running left before it hides again
+var disguise: Node3D        # Copycats only: the crate it pretends to be (shown while mood is 5 or 6)
+var disguise_eyes: Node3D
 
 var species := "skitter"
 var spec: Dictionary
@@ -108,6 +167,14 @@ var riding: Specimen = null        # server: the cart this specimen is strapped 
 var riders: Array[Specimen] = []   # server, carts only: what is strapped on
 var load_kg := 0.0                 # synced, carts only: the weight strapped on
 var load_n := 0                    # synced, carts only: how many are strapped on
+# Sounds (every peer works these out from synced state; see _sounds)
+var _snd_mood := -1
+var _snd_stunned := false
+var _snd_load := 0
+var _snd_t := 0.0
+var _snd_pos := Vector3.ZERO
+var rig := {}                      # its body's moving parts (see Creatures)
+var _anim_pos := Vector3.INF
 
 
 func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
@@ -139,6 +206,21 @@ func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 		_build_cart(look)
 	else:
 		_build_creature(size)
+	if str(spec.temper) == "burrow":
+		mound = Node3D.new()
+		add_child(mound)
+		Level.box(mound, Vector3(0, -size * 0.5 + 0.06, 0), Vector3(1.1, 0.12, 1.1), Color(0.3, 0.26, 0.22), false, Vector3.ZERO, 0.0, "rock")
+		Level.box(mound, Vector3(0.15, -size * 0.5 + 0.14, -0.1), Vector3(0.5, 0.1, 0.45), Color(0.38, 0.32, 0.26), false, Vector3(0, 0.6, 0), 0.0, "rock")
+		mood = 7   # it starts under the floor
+	if str(spec.temper) == "mimic":
+		_build_disguise(size)
+		mood = 5   # it starts hidden
+	if str(spec.temper) == "charged":
+		glow = OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.9, 0.5)
+		glow.omni_range = 4.0
+		glow.light_energy = 0.0
+		add_child(glow)
 	tag = Label3D.new()
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.position.y = (CART_SIZE.y if is_cart else size) * 0.5 + 0.45
@@ -164,25 +246,35 @@ func setup(n: String, sp: String, pos: Vector3, g: Game, look := 0) -> void:
 
 
 func _build_creature(size: float) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3.ONE * size
 	body_mat = StandardMaterial3D.new()
 	body_mat.albedo_color = spec.color
+	body_mat.roughness = 0.7
 	body_mat.emission_enabled = true
 	body_mat.emission = spec.color
-	body_mat.emission_energy_multiplier = 0.3
-	bm.material = body_mat
-	mi.mesh = bm
-	pivot.add_child(mi)
+	body_mat.emission_energy_multiplier = BASE_GLOW
+	# Skin: leathery hide for the animals, scratched metal for the Sparker (a machine), wood
+	# grain for the Copycat's crate mouth. The Glimmer is glass and stays smooth.
+	var sk: Array = SKINS.get(species, [])
+	if not sk.is_empty():
+		Textures.skin(body_mat, String(sk[0]), float(sk[1]))
+		body_mat.roughness = float(sk[2])
+		body_mat.albedo_color = spec.color.lerp(Color(0.32, 0.3, 0.27), 0.28)   # duller, like a living thing
+	rig = Creatures.build(pivot, species, size, body_mat)
+
+
+## The crate a Copycat pretends to be: the same stack of two wooden crates the storerooms
+## have (Props "crates"), plus two eyes that only show in a flashlight beam.
+func _build_disguise(size: float) -> void:
+	disguise = Node3D.new()
+	add_child(disguise)
+	var h := size * 0.5
+	Level.box(disguise, Vector3.ZERO, Vector3.ONE * size, Props.WOOD, false, Vector3.ZERO, 0.0, "wood")
+	Level.box(disguise, Vector3(0.25, h + 0.2, 0.05), Vector3(0.5, 0.4, 0.5), Props.LIGHT_WOOD, false, Vector3.ZERO, 0.0, "wood")
+	disguise_eyes = Node3D.new()
+	disguise.add_child(disguise_eyes)
 	for side in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		var em := BoxMesh.new()
-		em.size = Vector3.ONE * size * 0.18
-		em.material = Level.mat(Color(1, 1, 0.7), 4.0)
-		eye.mesh = em
-		eye.position = Vector3(side * size * 0.22, size * 0.15, -size * 0.5 - 0.01)
-		pivot.add_child(eye)
+		Level.box(disguise_eyes, Vector3(side * size * 0.18, h * 0.3, -h - 0.02), Vector3(size * 0.1, size * 0.06, 0.02),
+			Color(1, 0.95, 0.5), false, Vector3.ZERO, 6.0)
 
 
 ## A low wheeled cart: a deck, four wheels and a push bar. A gurney gets a mattress,
@@ -223,7 +315,23 @@ func _cart_box(at: Vector3, size: Vector3, m: Material) -> void:
 	pivot.add_child(mi)
 
 
+## Every peer: moves the legs, jaws and tails. Skipped while it can't be seen.
+func _process(delta: float) -> void:
+	if rig.is_empty() or delta <= 0.0:
+		return
+	var here := global_position
+	var speed := 0.0 if _anim_pos == Vector3.INF else Vector2(here.x - _anim_pos.x, here.z - _anim_pos.z).length() / delta
+	_anim_pos = here
+	if not pivot.visible or not is_visible_in_tree():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.global_position.distance_squared_to(here) > Creatures.SEE_DIST * Creatures.SEE_DIST:
+		return
+	Creatures.animate(rig, delta, speed if speed < 20.0 else 0.0, is_stunned(), mood == 1)
+
+
 func _ready() -> void:
+	base_layer = collision_layer
 	if not multiplayer.is_server():
 		freeze = true
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
@@ -242,6 +350,7 @@ func _physics_process(delta: float) -> void:
 		yaw = lerp_angle(yaw, net_yaw, k)
 	pivot.rotation.y = yaw
 	_update_visual()
+	_sounds(delta)
 
 
 func is_stunned() -> bool:
@@ -267,6 +376,8 @@ func _explode() -> void:
 func on_stunned(by: int) -> void:
 	fuse_t = 0.0   # a fresh stun defuses a volatile specimen
 	blink_t = 0.0  # ...and cancels a blink that was about to happen
+	if hidden():
+		mood = 0   # a prodded Copycat drops its disguise at once
 	if str(spec.temper) == "territorial":
 		provoked_by = by
 		charge_t = CHARGE_TIME
@@ -274,6 +385,204 @@ func on_stunned(by: int) -> void:
 
 static func skittish_radius(players_near: int) -> float:
 	return SKITTISH_ALONE if players_near <= 1 else SKITTISH_GROUP
+
+
+## A Sparker is live while it is on a floor whose power is on. On the roof there's no
+## building power, so it is safe there.
+func hidden() -> bool:
+	return mood == 5 or mood == 6 or mood == 7
+
+
+func underground() -> bool:
+	return mood == 7
+
+
+## Server only, Burrowers. Returns true while it is under the floor, so the normal tick is
+## skipped. Under the floor it can't be prodded or grabbed and passes under walls, so it can
+## only come up where a player stood: under a runner, or where it last heard one.
+func _burrow_tick(delta: float) -> bool:
+	var loud := _loud_players(delta)
+	if not underground():
+		if is_stunned() or not held_by.is_empty():
+			surface_t = SURFACE_TIME
+			return false
+		surface_t -= delta
+		if surface_t <= 0.0:
+			dig()
+			return true
+		return false
+	if not freeze:
+		dig()
+	var food: Array = game.bait_near(global_position, Game.BAIT_RANGE)
+	if not food.is_empty():   # hunger beats noise: food on the floor always wins
+		dig_to = Vector3(food[1].x, global_position.y, food[1].z)
+		dig_bait = int(food[0])
+		dig_heard = true
+		loud = []
+	elif dig_bait >= 0:
+		dig_bait = -1        # the bait is gone (eaten, spoiled, or the floor closed)
+		dig_to = NO_PLAN
+		dig_heard = false
+	var best: Player = null
+	for p in loud:
+		if best == null or p.global_position.distance_to(global_position) < best.global_position.distance_to(global_position):
+			best = p
+	if best:
+		dig_to = best.global_position
+		dig_heard = true
+	var to := Vector3.ZERO
+	if is_finite(dig_to.x):
+		to = dig_to - global_position
+		to.y = 0.0
+		if best and to.length() <= ERUPT_DIST:
+			_erupt(best)
+			return true
+		if to.length() < 0.3:
+			if dig_bait >= 0:
+				var eaten := dig_bait
+				_surface_at(dig_to)
+				surface_t = BAIT_EAT_TIME
+				game.eat_bait(eaten)
+			elif dig_heard:
+				_surface_at(dig_to)
+			else:
+				dig_to = NO_PLAN
+			return true
+	elif not game.floor_info.is_empty() and randf() < delta * 0.5:
+		var cells: Array = game.floor_info.cells
+		dig_to = cells[randi() % cells.size()]
+		dig_to = Vector3(dig_to.x, global_position.y, dig_to.z)
+		dig_heard = false   # a wander target, not a sound: arriving there surfaces nothing
+	if to.length() > 0.01:
+		global_position += to.normalized() * minf(DIG_SPEED * delta, to.length())
+		yaw = atan2(to.x, to.z)
+	return true
+
+
+## Players within earshot who are moving fast (the host works speed out from position, since
+## each player moves themselves).
+func _loud_players(delta: float) -> Array[Player]:
+	var out: Array[Player] = []
+	var now := {}
+	for p in _players_within(HEAR_RANGE):
+		var at := p.global_position
+		now[p.peer_id] = at
+		if heard.has(p.peer_id) and not game.is_dead(p.peer_id) and absf(at.y - global_position.y) < 2.0:
+			var was: Vector3 = heard[p.peer_id]
+			var moved := Vector2(at.x - was.x, at.z - was.z).length()
+			if moved < 2.0 and moved / maxf(delta, 0.001) > LOUD_SPEED:   # a bigger jump is a teleport, not footsteps
+				out.append(p)
+	heard = now
+	return out
+
+
+func dig() -> void:
+	mood = 7
+	held_by = PackedInt32Array()
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	freeze = true
+	global_position.y = Level.ground_y(global_position.y) + float(spec.size) * 0.5
+	dig_to = NO_PLAN
+	dig_heard = false
+
+
+## Comes up quietly where it last heard running, to look around. Anyone standing right there
+## gets nudged out of the way, not hurt.
+func _surface_at(at: Vector3) -> void:
+	_come_up(Vector3(at.x, global_position.y, at.z))
+	for p in _players_within(0.9):
+		var away := p.global_position - global_position
+		away.y = 0.0
+		game.shove.rpc(p.peer_id, (away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)) * 3.0)
+
+
+func _erupt(p: Player) -> void:
+	var from := global_position - p.global_position
+	from.y = 0.0
+	from = from.normalized() if from.length() > 0.1 else Vector3(0, 0, 1)
+	_come_up(Vector3(p.global_position.x, global_position.y, p.global_position.z) + from * 0.6)
+	game.shove.rpc(p.peer_id, -from * ERUPT_PUSH)
+	game.damage_player(p.peer_id, ERUPT_DAMAGE, "a Burrower", species)
+
+
+func _come_up(at: Vector3) -> void:
+	global_position = at + Vector3(0, 0.15, 0)
+	mood = 0
+	surface_t = SURFACE_TIME
+	dig_to = NO_PLAN
+	dig_heard = false
+	dig_bait = -1
+	freeze = false
+	linear_velocity = Vector3.ZERO
+
+
+## Server only, Copycats. Returns true while it is hiding (sitting still as a crate), so the
+## normal tick is skipped. Bites anyone who comes close with their back to it, then runs.
+func _mimic_tick(delta: float) -> bool:
+	if is_stunned() or not held_by.is_empty():
+		hide_t = HIDE_AFTER   # when it's let go or wakes up, it runs before hiding again
+		if hidden():
+			mood = 0
+		return false
+	if not hidden():
+		hide_t -= delta
+		if hide_t <= 0.0 and _players_within(HIDE_CLEAR).is_empty():
+			mood = 5
+			yaw = 0.0
+			return true
+		return false
+	linear_velocity.x = 0.0
+	linear_velocity.z = 0.0
+	mood = 6 if lit_by() > 0 else 5
+	for p in _players_within(BITE_DIST):
+		if game.is_dead(p.peer_id):
+			continue
+		var to_me := global_position - p.cam.global_position
+		if p.look_dir().dot(to_me.normalized()) < BITE_BACK:
+			bite(p)
+			break
+	return true
+
+
+func bite(p: Player) -> void:
+	var away := p.global_position - global_position
+	away.y = 0.0
+	if away.length() < 0.1:
+		away = Vector3(1, 0, 0)
+	game.shove.rpc(p.peer_id, away.normalized() * BITE_PUSH)
+	game.damage_player(p.peer_id, BITE_DAMAGE, "a Copycat", species)
+	mood = 0
+	hide_t = HIDE_AFTER
+
+
+func fragile() -> bool:
+	return str(spec.temper) == "fragile"
+
+
+func live() -> bool:
+	return str(spec.temper) == "charged" and game.power and Level.floor_of(global_position.y) != 0
+
+
+## Server only: a live, awake Sparker shocks everyone close, and holders let go.
+func _zap(delta: float) -> void:
+	zap_cd -= delta
+	if zap_cd > 0.0:
+		return
+	var hit := _players_within(ZAP_RADIUS)
+	if hit.is_empty():
+		return
+	zap_cd = ZAP_EVERY
+	for p in hit:
+		var away := p.global_position - global_position
+		away.y = 0.0
+		if away.length() < 0.1:
+			away = Vector3(1, 0, 0)
+		game.shove.rpc(p.peer_id, away.normalized() * ZAP_PUSH)
+		game.damage_player(p.peer_id, ZAP_DAMAGE, "a Sparker", species)
+	if not held_by.is_empty():
+		held_by = PackedInt32Array()
 
 
 static func shy_frozen(lights: int) -> bool:
@@ -285,8 +594,8 @@ func _server_tick(delta: float) -> void:
 		_cart_tick(delta)
 		return
 	if riding != null:
-		if is_instance_valid(riding) and not riding.is_queued_for_deletion() and held_by.is_empty() and stun_left > delta:
-			stun_left -= delta * CART_STUN_RATE   # strapped down: the cart keeps it in place
+		if is_instance_valid(riding) and not riding.is_queued_for_deletion() and held_by.is_empty() and (stun_left > delta or fragile()):
+			stun_left = maxf(0.0, stun_left - delta * CART_STUN_RATE)   # strapped down: the cart keeps it in place
 			mood = 0
 			return
 		unstrap()
@@ -300,6 +609,13 @@ func _server_tick(delta: float) -> void:
 			if fuse_t <= 0.0:
 				_explode()
 				return
+	if str(spec.temper) == "mimic" and _mimic_tick(delta):
+		return
+	if str(spec.temper) == "burrow" and _burrow_tick(delta):
+		return
+	var shocking := live() and not is_stunned()
+	if shocking:
+		_zap(delta)
 	var holders := _live_holders()
 	if holders.size() > 0:
 		var damping := 2.0 * sqrt(SPRING_K * mass) * 0.8 / holders.size()
@@ -323,6 +639,8 @@ func _server_tick(delta: float) -> void:
 	if is_stunned() or held_by.size() > 0:
 		mood = 0
 		blink_t = 0.0
+	if shocking:
+		mood = 4
 
 
 ## Drops holders who died, left or lost their grip, and returns the ones still holding on.
@@ -380,7 +698,7 @@ func _cart_tick(delta: float) -> void:
 
 
 func can_strap(s: Specimen) -> bool:
-	if s == self or s.is_cart or s.riding != null or not s.is_stunned() or not s.held_by.is_empty():
+	if s == self or s.is_cart or s.riding != null or not (s.is_stunned() or s.fragile()) or not s.held_by.is_empty():
 		return false
 	if bool(s.spec.get("hostile", false)):
 		return false
@@ -412,6 +730,7 @@ func _ai(delta: float) -> void:
 	mood = 0
 	var plan := NO_PLAN
 	match str(spec.temper):
+		"mimic": plan = _flee_plan(HIDE_CLEAR + 4.0, 1.0)
 		"skittish": plan = _plan_skittish()
 		"territorial": plan = _plan_territorial(delta)
 		"shy": plan = _plan_shy(delta)
@@ -642,7 +961,23 @@ func _update_visual() -> void:
 		var what := "empty" if load_n == 0 else "%d strapped on" % load_n
 		tag.text = "%s\n%s%s" % [spec.label, what, "  [pushed x%d]" % held_by.size() if held_by.size() > 0 else ""]
 		return
+	if mound:
+		mound.visible = underground()
+		pivot.visible = not underground()
+		tag.visible = not underground()
+		collision_layer = 0 if underground() else base_layer
+		if underground():
+			return
+	if disguise:
+		disguise.visible = hidden()
+		disguise_eyes.visible = mood == 6
+		pivot.visible = not hidden()
+		tag.visible = not hidden()
+		if hidden():
+			return
 	var status := ""
+	if glow:
+		glow.light_energy = (0.6 + 0.8 * randf()) if mood == 4 else 0.0
 	if is_stunned():
 		var flick := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)
 		body_mat.emission = Color(0.4, 0.7, 1.0)
@@ -653,6 +988,10 @@ func _update_visual() -> void:
 		body_mat.emission = Color(1.0, 0.9, 0.3)
 		body_mat.emission_energy_multiplier = 0.5 + 2.5 * blink
 		status = "UNSTABLE %.1fs - STUN IT!" % fuse_t
+	elif mood == 4:
+		body_mat.emission = Color(1.0, 1.0, 0.7)
+		body_mat.emission_energy_multiplier = 1.0 + 3.0 * randf()
+		status = "LIVE! Cut the power"
 	elif mood == 3:
 		body_mat.emission = Color(0.6, 0.9, 1.0)
 		body_mat.emission_energy_multiplier = 2.5
@@ -668,7 +1007,7 @@ func _update_visual() -> void:
 		status = "FROZEN (in the light)"
 	else:
 		body_mat.emission = spec.color
-		body_mat.emission_energy_multiplier = 0.3
+		body_mat.emission_energy_multiplier = BASE_GLOW
 		if held_by.size() > 0:
 			status = "STRUGGLING!"
 	if held_by.size() > 0:
@@ -678,3 +1017,66 @@ func _update_visual() -> void:
 		tag.text = "%s  [%s]\n%s" % [spec.label, TEMPERS[spec.temper].name, status]
 	else:
 		tag.text = "%s  $%d  [%s]\n%s" % [spec.label, spec.value, TEMPERS[spec.temper].name, status]
+
+
+## Every peer: noises that follow from state everyone already has. Idle voices now and then,
+## a roar when it turns on you, a yelp when it's stunned, digging under the floor, the buzz of a
+## live Sparker, and a cart's rattle and the clank of a strap.
+func _sounds(delta: float) -> void:
+	var here := global_position
+	var moved := Vector2(here.x - _snd_pos.x, here.z - _snd_pos.z).length() / maxf(delta, 0.001)
+	_snd_pos = here
+	if _snd_mood == -1:   # first frame: remember the state, don't play anything for it
+		_snd_mood = mood
+		_snd_stunned = is_stunned()
+		_snd_load = load_n
+		_snd_t = randf_range(1.0, 5.0)
+		return
+	_snd_t -= delta
+	if is_cart:
+		if load_n > _snd_load:
+			Sfx.play_at(self, "cart_strap", here, 4.0)
+		_snd_load = load_n
+		if moved > 0.8 and moved < 20.0 and _snd_t <= 0.0:
+			Sfx.play_at(self, "cart_rattle", here, 3.0, -6.0, clampf(0.8 + moved * 0.08, 0.8, 1.3))
+			_snd_t = 0.42
+		return
+	var v: Dictionary = Sfx.VOICES.get(species, {})
+	if v.is_empty():
+		return
+	var stunned := is_stunned()
+	if stunned and not _snd_stunned:
+		Sfx.play_at(self, String(v.hurt), here, float(v.unit))
+	elif _snd_mood == 7 and mood != 7:
+		Sfx.play_at(self, "burrow_erupt", here, 6.0)
+		Sfx.play_at(self, "burrower_idle", here, 5.0, -2.0)
+	elif (_snd_mood == 5 or _snd_mood == 6) and mood != 5 and mood != 6:
+		Sfx.play_at(self, "copycat_reveal", here, 4.0)
+	elif mood == 1 and _snd_mood != 1 and String(v.angry) != "":
+		Sfx.play_at(self, String(v.angry), here, 7.0)
+		_snd_t = randf_range(2.0, 4.0)
+	_snd_mood = mood
+	_snd_stunned = stunned
+	if _snd_t > 0.0:
+		return
+	if mood == 7:   # under the floor: rumbles as it digs, more often when it's moving fast
+		Sfx.play_at(self, "burrow_dig", here, 4.0, -3.0, 0.8)
+		_snd_t = 0.7 if moved > 2.0 else randf_range(2.0, 4.0)
+		return
+	if mood == 5 or mood == 6 or stunned or fuse_t > 0.0:
+		_snd_t = 1.0   # a hidden Copycat is silent; a stunned one is out cold
+		return
+	if species == "sparker":
+		if mood == 4:   # live: buzzes non-stop, which is your warning to find the breaker
+			Sfx.play_at(self, "spark_buzz", here, 3.0, -4.0)
+			_snd_t = 0.95
+		else:
+			_snd_t = 1.0
+		return
+	var every: Array = v.every
+	var snd := String(v.idle)
+	if mood == 1 and String(v.angry) != "":
+		snd = String(v.angry)   # a hunting Stalker or an angry Brute keeps snarling
+		every = [2.5, 4.5]
+	Sfx.play_at(self, snd, here, float(v.unit), -3.0)
+	_snd_t = randf_range(float(every[0]), float(every[1]))

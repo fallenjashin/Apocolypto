@@ -27,8 +27,11 @@ var peer_id := 1
 var game: Game
 var head: Node3D
 var cam: Camera3D
-var body_mesh: MeshInstance3D
-var visor: MeshInstance3D
+var body_mesh: Node3D     # the crew body (Crew.build), hidden for your own player
+var visor: Node3D         # the helmet, on the head so it tilts with the view
+var rig := {}
+var _last_pos := Vector3.ZERO
+var _spd := 0.0           # smoothed ground speed of someone else's player, for their walk
 var tag: Label3D
 var charges := MAX_CHARGES
 var prod_cd := 0.0
@@ -36,6 +39,13 @@ var recharge_t := 0.0
 var grabbing := ""
 var knock := Vector3.ZERO   # a shove from a specimen; fades out quickly
 var torch_on := false       # synced: the owner switches it, the host keeps its own battery count
+## Footsteps: every peer hears everyone's, worked out from how far they moved, so no messages.
+## Sprinting is louder and carries further (a Burrower hears the same thing: see Specimen.LOUD_SPEED).
+const STRIDE := 2.1             # metres between footstep sounds walking...
+const STRIDE_SPRINT := 2.7      # ...and sprinting
+var _step_from := Vector3.INF
+var _step_dist := 0.0
+var _snd_torch := false
 var torch := TORCH_SECONDS  # battery, seconds of beam left (the owner's copy, for the HUD)
 var beam: SpotLight3D
 
@@ -52,27 +62,14 @@ func setup(id: int, g: Game) -> void:
 	shape.shape = cap
 	shape.position.y = 0.9
 	add_child(shape)
-	body_mesh = MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.35
-	cm.height = 1.8
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color.from_hsv(fmod(float(id) * 0.618, 1.0), 0.55, 0.95)
-	cm.material = m
-	body_mesh.mesh = cm
-	body_mesh.position.y = 0.9
-	add_child(body_mesh)
+	var suit_c := Color.from_hsv(fmod(float(id) * 0.618, 1.0), 0.6, 0.8)
+	rig = Crew.build(self, suit_c)
+	body_mesh = rig.body
 	head = Node3D.new()
 	head.name = "Head"
 	head.position.y = 1.6
 	add_child(head)
-	visor = MeshInstance3D.new()
-	var vm := BoxMesh.new()
-	vm.size = Vector3(0.5, 0.15, 0.2)
-	vm.material = Level.mat(Color(0.1, 0.1, 0.12))
-	visor.mesh = vm
-	visor.position = Vector3(0, 0, -0.3)
-	head.add_child(visor)
+	visor = Crew.helmet(head, suit_c)
 	cam = Camera3D.new()
 	cam.name = "Cam"
 	cam.fov = 80
@@ -154,13 +151,21 @@ func toggle_torch() -> void:
 		torch_on = true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var alive := not game.is_dead(peer_id)
 	beam.visible = torch_on and alive
+	_sounds(delta, alive)
 	if not is_multiplayer_authority():
 		body_mesh.visible = alive
 		visor.visible = alive
 		tag.visible = alive
+		if alive:   # walk from how far it moved since last frame (no extra network traffic)
+			var d := global_position - _last_pos
+			d.y = 0.0
+			var raw := d.length() / maxf(delta, 0.001) if d.length() < 2.0 else 0.0   # a jump of 2 m is a teleport
+			_spd = lerpf(_spd, raw, 1.0 - exp(-8.0 * delta))   # updates arrive in steps, so smooth them
+			Crew.animate(rig, delta, _spd, game.held_spec_of(peer_id) != null)
+	_last_pos = global_position
 
 
 func _ready() -> void:
@@ -230,6 +235,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		game.toggle_elevator()
 	elif event.is_action_pressed("torch"):
 		toggle_torch()
+	elif event.is_action_pressed("bait"):
+		game.request_bait.rpc_id(1)
+	elif event.is_action_pressed("music"):
+		game.hud.toast("Music off" if game.music.toggle_mute() else "Music on")
 	elif event.is_action_pressed("prod"):
 		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open or game.hud.tv_open or game.hud.table_menu_open:
 			return   # clicking the world shouldn't close a panel by accident
@@ -333,7 +342,7 @@ func look_target(reach: float, carts_too := true) -> Specimen:
 	var best: Specimen = null
 	var best_ang := deg_to_rad(AIM_ASSIST_DEG)
 	for s in game.specimens():
-		if s.is_cart and not carts_too:
+		if (s.is_cart and not carts_too) or s.hidden():   # no aim help onto a hidden Copycat: point at the right crate
 			continue
 		var to := s.global_position - from
 		if to.length() > reach + 0.5:
@@ -343,3 +352,26 @@ func look_target(reach: float, carts_too := true) -> Specimen:
 			best_ang = ang
 			best = s
 	return best
+
+
+func _sounds(delta: float, alive: bool) -> void:
+	if torch_on != _snd_torch:
+		_snd_torch = torch_on
+		Sfx.play_at(self, "torch", head.global_position, 2.0, -4.0, 1.0 if torch_on else 0.85)
+	var here := global_position
+	if _step_from == Vector3.INF or not alive or delta <= 0.0:
+		_step_from = here
+		return
+	var flat := Vector2(here.x - _step_from.x, here.z - _step_from.z).length()
+	var rise := absf(here.y - _step_from.y)
+	_step_from = here
+	var speed := flat / delta
+	if speed < 1.0 or speed > 12.0 or rise > flat + 0.05 or game.sitting:
+		return   # standing still, on a zipline or stairs-teleport, falling, or seated
+	_step_dist += flat
+	var loud := speed > Specimen.LOUD_SPEED
+	if _step_dist >= (STRIDE_SPRINT if loud else STRIDE):
+		_step_dist = 0.0
+		var mine := is_multiplayer_authority()
+		var db := (2.0 if loud else -4.0) - (3.0 if mine else 0.0)
+		Sfx.play_at(self, "step", here + Vector3(0, 0.1, 0), 6.0 if loud else 3.0, db)

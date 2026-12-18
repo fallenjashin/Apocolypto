@@ -222,12 +222,103 @@ The mazes are gone. Every floor is now laid out like a real building.
 - Wheel the cart into the elevator, up to the roof and into the pen: whatever is strapped on is sold, and the cart stays for the next trip. The prod passes straight past carts.
 - Why: you asked for real places you can use during play. Hospitals have gurneys and malls have carts, and hauling is the heart of the game, so this gives the crew a way to plan a big haul instead of one specimen per trip.
 
+## Sparker (build 24)
+- A new loot specimen worth $220 that lives in the room with the floor's breaker box. There's one on most floors and two on the lower floors of the mall and the amusement park (none on the first floor of the office tower).
+- While the floor has power it is **live**: it crackles and glows, shocks anyone within 2.2 m (12 damage a second and a shove), makes holders let go, and the prod does nothing to it.
+- Cut the power at the breaker box and it goes dead. Then stun it, grab it and haul it out like anything else. If someone turns the power back on before it's stunned, it's live again.
+- On the roof there's no building power, so a Sparker is always safe up there.
+- It's a team job: cutting the power also blinds you, and Stalkers keep hunting in the dark (by flashlight they spot you from further off).
+- Why: you asked for monsters with different ways to tackle them. The Sparker turns the breaker box into part of the hunt, and it is nothing like any Lethal Company monster.
+
+## Bloater (build 25)
+- A new loot specimen worth $180: big, slow and gentle. One person can carry it even while it's awake. None on the first floor, one a floor in the office tower, two elsewhere.
+- If you **let go of it while it's awake**, it pops: the loot is gone and a gas cloud (4 m) hangs there for 6 seconds, hurting anyone inside.
+- A stunned Bloater is limp, so you can set it down safely. Set it down beside a cart with room and it rides the cart, awake or not.
+- The gas knocks out any Stalker caught in the burst, and keeps hunters out while it lasts. Popping one on purpose costs $180 but can save the crew.
+- Why: a monster you have to handle gently, with a hard choice attached, is a different kind of challenge from the fighters and runners.
+
+## Copycat (build 26)
+- A new loot specimen worth $260. It sits still disguised as a stack of wooden crates, the same crates the storerooms and loading docks have. None on the first two floors, one a floor, two on the lower amusement park floors.
+- The tell: real crates always stand against a wall. A Copycat waits in the middle of a room. Nothing shows under the crosshair when you point at it, and aim help skips it, so you have to point at the right crate.
+- A flashlight beam on it shows two glowing eyes.
+- Walk within 2 m of it with your back turned and it bites (15 hp) and shoves you, then runs. Once nobody is within 8 m it hides again somewhere new.
+- A prod on the right crate knocks it out of its disguise, and then it's ordinary loot to carry. Guessing wrong wastes a prod charge.
+- Why: a monster you have to find and read the room for, rather than outrun or outfight.
+
+## Burrower (build 27)
+- A new loot specimen worth $300. It lives in the bottom two floors of each building, the basements, with two on the amusement park's deepest floor.
+- It moves under the floor, so all you see is a bulge in the floor sliding along. You can walk over it, and you can't prod or grab it while it's down there.
+- It hunts by sound. Sprinting within 16 m draws it; walking, or carrying something heavy, is quiet. Catch up to a runner and it bursts up under them (20 hp and a shove).
+- Make noise and then stop, and it comes up where it last heard you, without hurting anyone. It stays up for 4 seconds: prod it then, or it digs back down.
+- The team play: one person sprints as bait and stops, another waits there with the prod.
+- Why: a monster you lure instead of chase, and that punishes the habit of sprinting everywhere.
+- Changed from the first plan: the plan said it would move through vents and be lured with food. The game has no vents, so it moves under the floor and is lured by noise, or by Food Bait (below).
+
+## Food Bait (build 28)
+- A new store item: $60 each, up to three a day, shared by the crew like the bank. Leftover bait spoils overnight.
+- Press G on a floor to drop one where you stand. Any Burrower within 25 m smells it, tunnels over and comes up quietly to eat it, staying up for 10 seconds instead of 4. Bait beats noise: a hungry Burrower ignores runners.
+- Bait lies on the floor for 60 seconds, and is gone when the crew leaves the floor.
+- The host keeps the count and decides where bait lies, so a client can't fake bait it never bought.
+- Why: a quiet, planned way to catch a Burrower, for crews who'd rather spend money than risk a runner.
+
+## Credits screen (build 29)
+- A Credits button on the title screen and in the Esc menu opens a scrolling list of who made what, where it came from and its license, ending with the Godot Engine's MIT license text. Esc backs out of it.
+- The list lives in scripts/credits.gd. Every file put under assets/ must have an entry there with its author, source and license, or the selftest fails. So nothing downloaded can ship uncredited.
+- Build 30 added the first downloaded assets (Poly Haven textures, below), each with its own entry.
+
+## Photo textures (build 30)
+- Eight CC0 textures from Poly Haven (https://polyhaven.com) now cover the surfaces you look at most: tile floors (`floor_tile`), mall hallways (`floor_marble`), wood floors (`floor_wood`), carpet (`floor_carpet`), stairwell and boiler room floors (`floor_metal`), inside walls (`plaster`), streets (`asphalt`) and sidewalks (`sidewalk`).
+- Each one is a 512 px grey detail map plus a 256 px normal map, so the game's room colours still tint them (a pale green hospital ward, a purple arcade). In the game they take about 2 MB, GPU-compressed with mipmaps (see the `.import` files).
+- `Textures.PHOTO` lists them. Room floors map through `FloorPlan.FLOOR_SURFACE`, so props (desks, sofas, sinks) keep their own looks. If a file is ever missing, the surface falls back to the painted-in-code texture.
+- Sources, authors and licenses: the Credits screen, `scripts/credits.gd` and `assets/LICENSES.md`.
+
+## Poly Haven models (build 31)
+- Five CC0 models from Poly Haven, real size, textures shrunk to 256 px (about 1 MB on disk): a plastic chair (patient rooms), a wet floor sign (restrooms and janitor's closets), a red barrel (boiler rooms and loading docks), a fire extinguisher (storage rooms and security offices) and a medical case (first aid and supply rooms).
+- `Props.MODELS` says which furniture item each one replaces. The model is shown instead of that item's boxes; solid boxes stay as invisible collision, so movement and pathing are unchanged. If a model file is missing, the old boxes show.
+- Each is on the Credits screen and in `assets/LICENSES.md`.
+
+## Real sounds (build 32)
+40 short CC0 clips from OpenGameArt in `assets/sounds/` (244 KB, mono OGG), played through `scripts/sfx.gd` (`Sfx`). Every computer plays its own copy from things it already knows (a door's state, a monster's mood, how far someone moved), so sounds add almost no network traffic. Every clip is on the credits screen.
+- **Footsteps** for every player. Sprinting is louder and carries further, which is also what a Burrower hears.
+- **Doors** open, shut and get smashed in; the **breaker** clunks; the **flashlight** clicks; **carts** rattle while pushed and clank when something is strapped on.
+- **Each monster has a voice**: Skitters chitter, Brutes grunt and roar when provoked, Glimmers chirp and whoosh when they blink, Stalkers breathe and snarl while hunting, Bloaters burble, a hidden Copycat is silent until it springs, a Burrower rumbles under the floor, and a live Sparker buzzes until the power is cut.
+- Hits sound like what hit you (a shock, a bite, a thump), at most every 0.4 s.
+
+## Monster bodies (build 33)
+Every monster now has a real body, built in code by `scripts/creatures.gd` (`Creatures`) from a handful of shared shapes, so it adds no files and almost no memory. Bodies animate on every computer from how fast the monster is moving, so this adds no network traffic, and monsters out of sight (or past 45 m) skip the work.
+- **Skitter**: a low six-legged beetle with a split shell, four small eyes and twitching feelers. It scuttles on a tripod gait.
+- **Brute**: an armoured four-legged charger with a bone face shield, two horns, back plates and a tail.
+- **Glimmer**: a hovering glass lantern with a bright core, three orbiting shards and dangling threads.
+- **Sparker**: a brass machine bug with a glowing filament under a dome and two copper prongs where the sparks jump.
+- **Bloater**: a spotted balloon on tiny feet that breathes in and out and waddles.
+- **Copycat**: when it drops the disguise, a crate-shaped mouth on spindly legs that chomps as it runs.
+- **Burrower**: a segmented mole-worm with a pink snout and shovel claws.
+- **Stalker**: a gaunt crawler with long arms, a cluster of six eyes and a swaying tail.
+
+A knocked-out monster slumps onto its side, and a hunting one moves faster. The selftest checks that every body has its parts, stands on the floor (the Glimmer floats), fits its collision box and moves its legs. `--shot-monsters` saves a close-up of each one.
+
+## Background sound (build 34)
+Each building now sounds like itself, through `scripts/ambience.gd` (`Ambience`): 12 more CC0 clips in `assets/sounds/ambient/` (298 KB). It's all worked out on each computer from the floor, the power and where you stand, so it adds no network traffic.
+- **A quiet bed for each building**: ventilation in the office tower, fluorescent hum in the hospital, big empty air in the mall, water running through the amusement park's rides.
+- **Rooms make their own noise**: boiler rooms rumble, server rooms, the morgue and the food court have motors running, arcades, the park's control room and the funhouse whir, and the taps drip in every restroom. You hear them only within about 13 m, so a sound tells you which room is behind a wall.
+- **Cut the breaker and the building goes quiet**: the hum and the machines stop and a low rumble is left (the water keeps running), so you can hear when the power is off. They come back with the lights.
+- **Now and then a pipe knocks or a vent gusts** somewhere in the walls, 12 to 22 m away.
+
+## Real furniture (build 35)
+Six more CC0 models from Poly Haven replace the boxes for the most common furniture: metal office desks with a chair, worn wooden bookshelves, steel storage shelves, sofas, benches and conference tables with chairs. The solid collision boxes were resized to each model, so what you bump into is what you see. Textures are shrunk to 256 px (1.3 MB for all six). `--shot-props` saves a close-up of each modelled item.
+
+## Real mall and park layouts (build 36)
+The mall and the amusement park no longer use the office-style hallway bands (`FloorPlan._generate_mall`, `_generate_park`).
+- **Mall:** a two-cell-wide public concourse runs through the middle and opens into a centre court with a fountain, planters, benches, kiosks and directory signs, under skylights. Shops line both sides with open storefronts (a doorway on every cell of frontage, glass shop windows and a coloured sign band). Each floor has a food court and a department store. Restrooms, stockrooms, security, the janitor, the boiler room and the loading dock are back of house, off the service corridors that ring the building and meet the freight elevator.
+- **Park:** an open midway in the middle with a carousel, teacups, ticket booths, lamp posts and snack carts, ride buildings standing in it (funhouse, haunted house, bumper cars, each with a way in and a way out), and game booths, snack bars, the arcade, gift shops, restrooms and first aid facing it. Staff lockers, ride control, costumes, the boiler room and the stairwell are backstage on the service path, with a walkway into the midway on each side.
+- Shops and attractions have made-up names over their doorways (no real brands). Free-standing decor (`scripts/attractions.gd`) only stands where four hallway cells meet, so it never blocks a spawn spot or a route.
+
 ## Not in yet (next steps, in order)
 
 1. Steam lobbies and invites (GodotSteam) instead of IP + port.
 2. Proximity voice chat.
 3. The infestation climbing the floors, and the rooftop last stand.
-4. Real art, only after the rest feels good.
+4. More real art: models for the props, and music.
 
 ## Textures (build 15)
 Everything is still built in code: no image files. `scripts/textures.gd` (`Textures`) generates tileable noise textures at startup (about 0.75 s) for asphalt, sidewalk slabs, gravel roofs, tile floors, car paint/glass/tyres, rusty metal and the cracked glowing rock.
@@ -257,3 +348,48 @@ The home roof is now a rooftop restaurant, and a new run begins at dinner instea
 - **Elevators** are rebuilt as one real-looking cab in `Floors.build_cab` (brushed steel, frame, call buttons, handrails, mirror, button panel). All four roofs use it. The coloured pads under the zipline posts are gone.
 - **More furniture:** a bar with stools, a lounge (sofas, armchairs, rug, coffee table, lamps), benches, umbrellas, a dessert trolley, a wine stand and a chalkboard menu.
 - `--shot-dinner` now also renders the elevator, furniture, table menu, broadcast and TV.
+
+## Real textures on walls, doors, ceilings and furniture (build 37)
+
+Six more photo-scanned Poly Haven textures (CC0), each cut down to a 512 px grey detail map and a
+256 px normal map so the game's own colours still tint them (about 400 KB in all):
+
+- **Walls:** the hospital and amusement park use smooth painted plaster, the office and mall keep the
+  grey plaster.
+- **Ceilings:** a real ceiling texture over every floor.
+- **Back rooms:** storage, boiler rooms, stockrooms and the loading dock have worn concrete floors.
+- **Doors and wooden furniture:** fine-grained wood.
+- **Shelves, lockers, cabinets, machines:** rusty painted metal, so the metal looks used and scratched.
+- **Seats, beds and curtains:** a woven fabric.
+
+If any of these files goes missing, the surface falls back to the old painted-in-code look.
+
+The selftest now counts waits in physics steps instead of wall-clock time, so a busy machine can't
+make a test fail by dropping frames.
+
+## Grittier crew and monster bodies (build 38)
+
+- **Crew:** each player is now a full crew member instead of a capsule: a worn hazmat suit in their
+  colour (woven fabric texture), an olive chest rig with pouches and a radio, reflective tape on the
+  arms, legs and chest, rubber boots and gloves, a belt, two air tanks with a hose on the back, and a
+  hard helmet with a dark visor, a respirator and a headlamp. Arms and legs swing as they walk (worked
+  out from position, so no extra network traffic), and the arms come up when they carry something.
+  You never see your own body, so it can't block your view. Built in scripts/crew.gd.
+- **Monsters:** leathery hide on the animals, scratched metal on the Sparker and wood grain on the
+  Copycat's crate mouth, with bumps from a normal map and dark grime blotches on top. Colours are a
+  little duller and the calm glow is lower, so they read as living things in the dark, not toys.
+  The state glows (stunned, angry, live) still light the whole body.
+- New texture: Brown Leather by Rob Tuytel (Poly Haven, CC0), credited in-game and in assets/LICENSES.md.
+
+## Music (build 39)
+
+- **Three pieces, quiet under the background sound.** A calm piece at home (the restaurant camp,
+  the menus, dinner), a sparse, empty piece while you search a floor, and a tense, pulsing piece
+  when things turn dangerous: after about 9 PM on the clock, or on a floor whose power is cut.
+  Pieces crossfade over a few seconds. Worked out on each computer, so no network traffic.
+- **M turns the music on or off.** Music plays on its own "Music" audio bus, so muting it leaves
+  the monsters, footsteps and background sound alone.
+- Built in scripts/music.gd. All three files together are about 1.2 MB (mono 32 kHz Ogg Vorbis).
+- Tracks (all CC0 on OpenGameArt, credited in-game and in assets/LICENSES.md): Contemplation by
+  Joth (home), EmptyCity: Background Music by yd (floors), I swear I saw it - background track by
+  yd (danger).
