@@ -48,6 +48,17 @@ Downloaded as glTF at 1k, textures then shrunk to 256 px. Real size, in metres.
 | models/painted_wooden_bench | https://polyhaven.com/a/painted_wooden_bench | Kirill Sannikov |
 | models/dining_table | https://polyhaven.com/a/dining_table | Aron Łyczek |
 
+## OpenGameArt music (CC0 1.0, public domain)
+
+Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). Converted to
+mono 32 kHz Ogg Vorbis (quality 0) and loudness-normalized; kept whole so they loop.
+
+| File in music/ | Title and asset page | Author |
+|---|---|---|
+| home_contemplation | Contemplation, https://opengameart.org/content/contemplation-0 | Joth |
+| floor_empty_city | EmptyCity: Background Music, https://opengameart.org/content/emptycity-background-music | yd |
+| danger_i_saw_it | I swear I saw it - background track, https://opengameart.org/content/i-swear-i-saw-it-background-track | yd |
+
 ## OpenGameArt sounds (CC0 1.0, public domain)
 
 Each page below showed CC0 as its only license when downloaded (Dec 18, 2026). Converted to mono 22 kHz Ogg Vorbis, silence trimmed, peak-normalized; two were shortened (gas_hiss to 1.6 s, spark_zap to 0.7 s). The looping background sounds in sounds/ambient/ are kept whole so they loop cleanly (mono, 16 or 22 kHz, not trimmed).

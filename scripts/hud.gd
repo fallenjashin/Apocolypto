@@ -108,7 +108,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nG: drop Food Bait (lures a Burrower up)\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nG: drop Food Bait (lures a Burrower up)\nM: music on or off\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -658,7 +658,7 @@ func _build_menu() -> Control:
 	title.add_theme_font_size_override("font_size", 48)
 	v.add_child(title)
 	var sub := Label.new()
-	sub.text = "Prototype 1: capture & haul  ·  build 38"
+	sub.text = "Prototype 1: capture & haul  ·  build 39"
 	v.add_child(sub)
 	var desc := Label.new()
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD

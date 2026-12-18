@@ -54,6 +54,7 @@ var player_spawner: MultiplayerSpawner
 var specimen_spawner: MultiplayerSpawner
 var hud: Hud
 var ambience: Ambience   # background sound for the floor you're on
+var music: Music         # quiet music: home, searching a floor, danger
 var in_game := false
 var credits := 0          # the bank: spendable
 var earned_today := 0     # counts toward today's quota
@@ -128,6 +129,10 @@ func _ready() -> void:
 	ambience.name = "Ambience"
 	ambience.game = self
 	add_child(ambience)
+	music = Music.new()
+	music.name = "Music"
+	music.game = self
+	add_child(music)
 	hud.host_pressed.connect(host)
 	hud.join_pressed.connect(join)
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -166,7 +171,7 @@ func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
 func _setup_input() -> void:
 	var keys := {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"jump": KEY_SPACE, "sprint": KEY_SHIFT, "menu": KEY_ESCAPE,
-		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F, "bait": KEY_G}
+		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F, "bait": KEY_G, "music": KEY_M}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -2552,6 +2557,34 @@ func _selftest() -> void:
 	for rs in ambience.rooms:
 		machines_back = machines_back and not (rs.player as AudioStreamPlayer3D).stream_paused
 	_check(ambience.bed == site_bed and machines_back, "and the hum and the machines come back with them")
+	print("Music:")
+	var tl_was := time_left
+	time_left = DAY_SECONDS
+	music.update(0.25)
+	_check(music.track == Music.FLOOR and music.playing(), "searching a floor, a quiet, sparse piece plays (%s)" % music.track)
+	time_left = DAY_SECONDS * (1.0 - Music.LATE) - 1.0
+	music.update(0.25)
+	_check(music.track == Music.DANGER and music.playing(), "as midnight closes in the music turns tense (%s)" % music.track)
+	time_left = DAY_SECONDS
+	request_breaker.rpc_id(1)
+	_update_light()
+	music.update(0.25)
+	_check(music.track == Music.DANGER, "and it turns tense in the dark when the power is cut")
+	request_breaker.rpc_id(1)
+	_update_light()
+	music.update(0.25)
+	_check(power and music.track == Music.FLOOR, "lights back on, the quiet piece comes back")
+	p.global_position = Vector3(0, 0.5, 0)
+	music.update(0.25)
+	_check(music.track == Music.HOME and music.playing(), "back in our building the calm home piece plays")
+	p.global_position = p_was
+	music.update(0.25)
+	time_left = tl_was
+	var mbus := Music.bus_index()
+	var muted_now := music.toggle_mute()
+	_check(muted_now and AudioServer.is_bus_mute(mbus) and not AudioServer.is_bus_mute(0), "M mutes the music without muting anything else")
+	music.toggle_mute()
+	_check(not AudioServer.is_bus_mute(mbus), "and M again brings it back")
 	print("Carts:")
 	for c in carts():
 		c.free()
@@ -3558,6 +3591,15 @@ func _selftest() -> void:
 		loud_ok = loud_ok and n_mach > 0 and dcent.size() == dplan.rooms.size()
 	_check(loud_ok, "the bottom floor of every building has a machine room you can hear (a boiler at least)")
 	_check(amb_bytes > 0 and amb_bytes < 350 * 1024, "the background sounds stay small (%d KB)" % (amb_bytes / 1024))
+	var mus_ok := true
+	var mus_bytes := 0
+	for mn in [Music.HOME, Music.FLOOR, Music.DANGER]:
+		var mst := music.stream(mn)
+		mus_ok = mus_ok and mst != null and mst.loop and mst.get_length() > 60.0
+		var mfa := FileAccess.open(Music.path(mn), FileAccess.READ)
+		mus_bytes += mfa.get_length() if mfa else 0
+	_check(mus_ok, "all three music pieces load, run over a minute and loop")
+	_check(mus_bytes > 0 and mus_bytes < 1400 * 1024, "the music stays small (%d KB)" % (mus_bytes / 1024))
 	var voices_ok := true
 	for sp in Specimen.SPECIES:
 		voices_ok = voices_ok and (Specimen.SPECIES[sp].has("cart") or Sfx.VOICES.has(sp))
@@ -3938,7 +3980,11 @@ func _selftest() -> void:
 	for n in get_tree().root.find_children("*", "", true, false):   # quit with no sound still playing
 		if n is AudioStreamPlayer or n is AudioStreamPlayer3D:
 			n.stop()
-	await get_tree().process_frame
+			n.stream = null
+	ambience._streams.clear()
+	music._streams.clear()
+	# The audio thread lets go of a stopped sound a moment later, so give it that moment.
+	await get_tree().create_timer(0.5).timeout
 	get_tree().quit(0 if test_failures == 0 else 1)
 
 

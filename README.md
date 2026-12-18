@@ -380,3 +380,16 @@ make a test fail by dropping frames.
   little duller and the calm glow is lower, so they read as living things in the dark, not toys.
   The state glows (stunned, angry, live) still light the whole body.
 - New texture: Brown Leather by Rob Tuytel (Poly Haven, CC0), credited in-game and in assets/LICENSES.md.
+
+## Music (build 39)
+
+- **Three pieces, quiet under the background sound.** A calm piece at home (the restaurant camp,
+  the menus, dinner), a sparse, empty piece while you search a floor, and a tense, pulsing piece
+  when things turn dangerous: after about 9 PM on the clock, or on a floor whose power is cut.
+  Pieces crossfade over a few seconds. Worked out on each computer, so no network traffic.
+- **M turns the music on or off.** Music plays on its own "Music" audio bus, so muting it leaves
+  the monsters, footsteps and background sound alone.
+- Built in scripts/music.gd. All three files together are about 1.2 MB (mono 32 kHz Ogg Vorbis).
+- Tracks (all CC0 on OpenGameArt, credited in-game and in assets/LICENSES.md): Contemplation by
+  Joth (home), EmptyCity: Background Music by yd (floors), I swear I saw it - background track by
+  yd (danger).
