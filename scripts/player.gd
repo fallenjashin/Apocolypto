@@ -15,6 +15,13 @@ const GRAB_RANGE := 3.5
 const PROD_COOLDOWN := 0.6
 const RECHARGE_TIME := 0.8
 const AIM_ASSIST_DEG := 10.0
+## The flashlight (F): a narrow, bright beam on top of the always-on head lamp. A Glimmer caught
+## in a beam freezes, so one player holds the light while another moves in with the prod.
+const TORCH_SECONDS := 25.0     # a full battery
+const TORCH_RECHARGE := 0.5     # seconds of beam won back per second while it's off
+const TORCH_MIN := 1.0          # it won't switch on with less than this left
+const TORCH_RANGE := 14.0
+const TORCH_CONE_DEG := 12.0
 
 var peer_id := 1
 var game: Game
@@ -28,6 +35,9 @@ var prod_cd := 0.0
 var recharge_t := 0.0
 var grabbing := ""
 var knock := Vector3.ZERO   # a shove from a specimen; fades out quickly
+var torch_on := false       # synced: the owner switches it, the host keeps its own battery count
+var torch := TORCH_SECONDS  # battery, seconds of beam left (the owner's copy, for the HUD)
+var beam: SpotLight3D
 
 
 func setup(id: int, g: Game) -> void:
@@ -75,6 +85,14 @@ func setup(id: int, g: Game) -> void:
 	lamp.light_energy = 3.0
 	lamp.light_color = Color(1, 0.95, 0.85)
 	head.add_child(lamp)
+	beam = SpotLight3D.new()
+	beam.position = Vector3(0.25, -0.2, 0)
+	beam.spot_range = TORCH_RANGE + 4.0
+	beam.spot_angle = TORCH_CONE_DEG
+	beam.light_energy = 9.0
+	beam.light_color = Color(0.95, 0.97, 1.0)
+	beam.visible = false
+	head.add_child(beam)
 	tag = Label3D.new()
 	tag.text = "Host" if id == 1 else "P%d" % (id % 1000)
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -89,6 +107,8 @@ func setup(id: int, g: Game) -> void:
 	for path in [NodePath(".:position"), NodePath(".:rotation"), NodePath("Head:rotation")]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+	cfg.add_property(NodePath(".:torch_on"))
+	cfg.property_set_replication_mode(NodePath(".:torch_on"), SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
 	add_child(sync)
 	set_multiplayer_authority(id)
@@ -120,8 +140,23 @@ func _zip_step(delta: float) -> void:
 		zipping = false
 
 
+## One step of a flashlight battery. The owner and the host both run this, so they agree.
+static func step_torch(on: bool, charge: float, dt: float) -> float:
+	if on:
+		return maxf(0.0, charge - dt)
+	return minf(TORCH_SECONDS, charge + dt * TORCH_RECHARGE)
+
+
+func toggle_torch() -> void:
+	if torch_on:
+		torch_on = false
+	elif torch >= TORCH_MIN and not game.is_dead(peer_id):
+		torch_on = true
+
+
 func _process(_delta: float) -> void:
 	var alive := not game.is_dead(peer_id)
+	beam.visible = torch_on and alive
 	if not is_multiplayer_authority():
 		body_mesh.visible = alive
 		visor.visible = alive
@@ -146,6 +181,8 @@ func reset_for_day() -> void:
 	charges = max_charges()
 	prod_cd = 0.0
 	grabbing = ""
+	torch = TORCH_SECONDS
+	torch_on = false
 
 
 func max_charges() -> int:
@@ -191,6 +228,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			game.toggle_tv()
 	elif event.is_action_pressed("interact"):
 		game.toggle_elevator()
+	elif event.is_action_pressed("torch"):
+		toggle_torch()
 	elif event.is_action_pressed("prod"):
 		if game.hud.shop_open or game.hud.elevator_open or game.hud.menu_open or game.hud.tv_open or game.hud.table_menu_open:
 			return   # clicking the world shouldn't close a panel by accident
@@ -204,6 +243,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
+	torch = step_torch(torch_on, torch, delta)
+	if torch_on and (torch <= 0.0 or game.is_dead(peer_id)):
+		torch_on = false   # the battery ran out
 	if zipping:
 		_zip_step(delta)
 		return
@@ -254,7 +296,7 @@ func try_prod() -> void:
 	charges -= 1
 	prod_cd = PROD_COOLDOWN
 	game.hud.zap()
-	var t := look_target(PROD_RANGE)
+	var t := look_target(PROD_RANGE, false)
 	if t:
 		game.request_stun.rpc_id(1, String(t.name))
 
@@ -275,17 +317,24 @@ func release() -> void:
 
 
 ## What the crosshair is on: a raycast, plus a small cone of aim assist.
-func look_target(reach: float) -> Specimen:
+## carts_too = false skips carts (the prod aims past them).
+func look_target(reach: float, carts_too := true) -> Specimen:
 	var from := cam.global_position
 	var fwd := -cam.global_basis.z
 	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * reach)
-	q.exclude = [get_rid()]
+	var skip: Array[RID] = [get_rid()]
+	if not carts_too:
+		for c in game.carts():
+			skip.append(c.get_rid())
+	q.exclude = skip
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty() and hit.collider is Specimen:
 		return hit.collider
 	var best: Specimen = null
 	var best_ang := deg_to_rad(AIM_ASSIST_DEG)
 	for s in game.specimens():
+		if s.is_cart and not carts_too:
+			continue
 		var to := s.global_position - from
 		if to.length() > reach + 0.5:
 			continue

@@ -35,6 +35,8 @@ const LIST := [
 	{"number": 1, "site": 3, "cells": Vector2i(15, 15), "count": 26, "mix": {"skitter": 0.00, "brute": 0.25, "glimmer": 0.75}},
 ]
 const SPECIES_ORDER := ["skitter", "brute", "glimmer"]
+const ROOF := -1        # stair_target: the stairs lead up to the roof
+const NO_FLOOR := -2    # stair_target: there is nothing that way
 
 
 ## Indices into LIST of the floors that belong to a site (0 = our building).
@@ -51,6 +53,18 @@ static func local_index(f: int) -> int:
 	if f < 0 or f >= LIST.size():
 		return maxi(f, 0)
 	return site_floors(int(LIST[f].site)).find(f)
+
+
+## Where the stairs from floor `f` lead: one floor deeper (dir = 1) or up (dir = -1) in the same
+## building. Up from the top floor is the roof (ROOF); down from the bottom floor is NO_FLOOR.
+static func stair_target(f: int, dir: int) -> int:
+	var list := site_floors(site_of(f))
+	var j := list.find(f) + dir
+	if j < 0:
+		return ROOF
+	if j >= list.size():
+		return NO_FLOOR
+	return list[j]
 
 
 static func site_of(f: int) -> int:
@@ -95,67 +109,52 @@ static func mix_text(f: int) -> String:
 	return " / ".join(parts)
 
 
-# --- Maze --------------------------------------------------------------------
-# A maze is {"w", "h", "e", "s"}. e[y*w+x] = 1 when (x,y) is open to its east neighbour,
-# s[y*w+x] = 1 when it is open to its south neighbour.
+# --- Floor plan ----------------------------------------------------------------
+# A plan is {"w", "h", "e", "s", ...}. e[y*w+x] = 1 when (x,y) is open to its east neighbour,
+# s[y*w+x] = 1 when it is open to its south neighbour. FloorPlan adds rooms, hallways and doorways.
 
-static func generate(seed_v: int, w: int, h: int, braid := 0.12) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_v
-	var e := PackedByteArray()
-	var s := PackedByteArray()
-	var seen := PackedByteArray()
-	e.resize(w * h)
-	s.resize(w * h)
-	seen.resize(w * h)
-	var stack: Array[Vector2i] = [Vector2i(0, 0)]
-	seen[0] = 1
-	while not stack.is_empty():
-		var c: Vector2i = stack[-1]
-		var options: Array[Vector2i] = []
-		for d in DIRS:
-			var n := c + d
-			if n.x >= 0 and n.x < w and n.y >= 0 and n.y < h and seen[n.y * w + n.x] == 0:
-				options.append(d)
-		if options.is_empty():
-			stack.pop_back()
-			continue
-		var d: Vector2i = options[rng.randi_range(0, options.size() - 1)]
-		if d.x == 1:
-			e[c.y * w + c.x] = 1
-		elif d.x == -1:
-			e[c.y * w + c.x - 1] = 1
-		elif d.y == 1:
-			s[c.y * w + c.x] = 1
-		else:
-			s[(c.y - 1) * w + c.x] = 1
-		var nxt := c + d
-		seen[nxt.y * w + nxt.x] = 1
-		stack.append(nxt)
-	# A perfect maze has exactly one route between any two cells, which makes chases
-	# miserable. Knock out some walls to make loops you can run around.
-	for y in h:
-		for x in w:
-			if x < w - 1 and e[y * w + x] == 0 and rng.randf() < braid:
-				e[y * w + x] = 1
-			if y < h - 1 and s[y * w + x] == 0 and rng.randf() < braid:
-				s[y * w + x] = 1
-	return {"w": w, "h": h, "e": e, "s": s}
+static func generate(seed_v: int, w: int, h: int, site := 0, deepest := false) -> Dictionary:
+	return FloorPlan.generate(seed_v, w, h, site, deepest)
 
 
-static func open_between(m: Dictionary, a: Vector2i, d: Vector2i) -> bool:
+## The plan for floor `f` (its site's rooms; the deepest floor of a site gets the basement rooms).
+static func plan_for(f: int, seed_v: int) -> Dictionary:
+	var d: Dictionary = LIST[f]
+	var deepest := local_index(f) == site_floors(int(d.site)).size() - 1
+	return generate(seed_v, d.cells.x, d.cells.y, int(d.site), deepest)
+
+
+## `through_doors`: ignore closed room doors (a hunter plans to smash through them).
+static func open_between(m: Dictionary, a: Vector2i, d: Vector2i, through_doors := false) -> bool:
 	var w: int = m.w
 	var h: int = m.h
 	var n := a + d
 	if n.x < 0 or n.x >= w or n.y < 0 or n.y >= h:
 		return false
+	var open: bool
 	if d.x == 1:
-		return m.e[a.y * w + a.x] == 1
+		open = m.e[a.y * w + a.x] == 1
+	elif d.x == -1:
+		open = m.e[n.y * w + n.x] == 1
+	elif d.y == 1:
+		open = m.s[a.y * w + a.x] == 1
+	else:
+		open = m.s[n.y * w + n.x] == 1
+	if open and not through_doors and m.has("shut") and not (m.shut as Dictionary).is_empty():
+		open = not m.shut.has(edge_id(m, a, d))
+	return open
+
+
+## One number per cell edge, the same from either side: closed doors are kept by it in m.shut.
+static func edge_id(m: Dictionary, a: Vector2i, d: Vector2i) -> int:
+	var w: int = m.w
+	if d.x == 1:
+		return (a.y * w + a.x) * 2
 	if d.x == -1:
-		return m.e[n.y * w + n.x] == 1
+		return (a.y * w + a.x - 1) * 2
 	if d.y == 1:
-		return m.s[a.y * w + a.x] == 1
-	return m.s[n.y * w + n.x] == 1
+		return (a.y * w + a.x) * 2 + 1
+	return ((a.y - 1) * w + a.x) * 2 + 1
 
 
 static func cell_center(c: Vector2i, y := EXP_Y) -> Vector3:
@@ -163,11 +162,13 @@ static func cell_center(c: Vector2i, y := EXP_Y) -> Vector3:
 
 
 static func cell_of(m: Dictionary, pos: Vector3) -> Vector2i:
+	if m.has("logic"):
+		return FloorPlan.logical_cell(m, pos)
 	return Vector2i(clampi(int(floor(pos.x / CELL)), 0, int(m.w) - 1), clampi(int(floor(pos.z / CELL)), 0, int(m.h) - 1))
 
 
 ## Shortest route between two cells (breadth-first search; the grid is tiny).
-static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+static func path(m: Dictionary, a: Vector2i, b: Vector2i, through_doors := false) -> Array[Vector2i]:
 	var w: int = m.w
 	var prev := {}
 	prev[a] = a
@@ -177,7 +178,7 @@ static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 		var c: Vector2i = queue[head]
 		head += 1
 		for d in DIRS:
-			if open_between(m, c, d) and not prev.has(c + d):
+			if open_between(m, c, d, through_doors) and not prev.has(c + d):
 				prev[c + d] = c
 				queue.append(c + d)
 	var out: Array[Vector2i] = []
@@ -192,8 +193,8 @@ static func path(m: Dictionary, a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 
 
 ## The next point to head for when walking from `from` to `to` through the maze.
-static func next_step(m: Dictionary, from: Vector3, to: Vector3) -> Vector3:
-	var route := path(m, cell_of(m, from), cell_of(m, to))
+static func next_step(m: Dictionary, from: Vector3, to: Vector3, through_doors := false) -> Vector3:
+	var route := path(m, cell_of(m, from), cell_of(m, to), through_doors)
 	if route.size() <= 1:
 		return to
 	return cell_center(route[1], from.y)
@@ -224,7 +225,10 @@ static func light_energy(progress: float) -> float:
 
 static func light_color(f: int, progress: float) -> Color:
 	var n := site_floors(site_of(f)).size()
-	var col := Color(1.0, 0.85, 0.7).lerp(Color(1.0, 0.3, 0.25), float(local_index(f)) / float(maxi(1, n - 1)))
+	# Each building has its own light (cold hospital fluorescents, warm mall lights...), and it
+	# turns redder on deeper floors.
+	var base: Color = FloorPlan.SITE_ROOMS[clampi(site_of(f), 0, FloorPlan.SITE_ROOMS.size() - 1)].light
+	var col := base.lerp(Color(1.0, 0.3, 0.25), 0.6 * float(local_index(f)) / float(maxi(1, n - 1)))
 	return col.lerp(Color(0.9, 0.1, 0.1), 0.5 * smoothstep(0.5, 1.0, progress))
 
 
@@ -328,36 +332,35 @@ static func in_zone(cab: Dictionary, pos: Vector3) -> bool:
 	return absf(pos.x - c.x) <= hz.x and absf(pos.y - c.y) <= hz.y and absf(pos.z - c.z) <= hz.z
 
 
-## Builds floor `f` from `seed_v`. Returns {root, maze, cab, lights, cells}.
+## Builds floor `f` from `seed_v`. Returns {root, maze, cab, lights, cells, floor, parts}.
+## ("maze" is the floor plan; the old name is kept because the game code uses it.)
 static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 	var d: Dictionary = LIST[f]
 	var w: int = d.cells.x
 	var h: int = d.cells.y
-	var maze := generate(seed_v, w, h)
+	var plan := plan_for(f, seed_v)
 	var root := Node3D.new()
 	root.name = "ExpeditionFloor"
 	parent.add_child(root)
-	var wc := Color(0.5, 0.47, 0.44).darkened(0.06 * local_index(f))
+	var sr: Dictionary = FloorPlan.SITE_ROOMS[clampi(int(d.site), 0, FloorPlan.SITE_ROOMS.size() - 1)]
+	var wc: Color = (sr.wall as Color).darkened(0.05 * local_index(f))
 	var fc := Color(0.27, 0.27, 0.3)
 	var W := w * CELL
 	var H := h * CELL
-	var wall_cy := EXP_Y + WALL_H / 2
+	# Floor slab (with room for the elevator cab to the west) and ceiling.
 	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y - SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc, true, Vector3.ZERO, 0.0, "tile")
-	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), fc.darkened(0.2))
-	# Outer walls. The west wall's first cell is the elevator's own front wall.
-	Level.box(root, Vector3(W / 2, wall_cy, -WALL_T / 2), Vector3(W + WALL_T, WALL_H, WALL_T), wc)
-	Level.box(root, Vector3(W / 2, wall_cy, H + WALL_T / 2), Vector3(W + WALL_T, WALL_H, WALL_T), wc)
-	Level.box(root, Vector3(W + WALL_T / 2, wall_cy, H / 2), Vector3(WALL_T, WALL_H, H + WALL_T), wc)
-	Level.box(root, Vector3(-WALL_T / 2, wall_cy, (H + CELL) / 2), Vector3(WALL_T, WALL_H, H - CELL), wc)
-	# Inner walls wherever the maze is closed.
-	for y in h:
-		for x in w:
-			if x < w - 1 and maze.e[y * w + x] == 0:
-				Level.box(root, Vector3((x + 1) * CELL, wall_cy, (y + 0.5) * CELL), Vector3(WALL_T, WALL_H, CELL + WALL_T), wc)
-			if y < h - 1 and maze.s[y * w + x] == 0:
-				Level.box(root, Vector3((x + 0.5) * CELL, wall_cy, (y + 1) * CELL), Vector3(CELL + WALL_T, WALL_H, WALL_T), wc)
+	Level.box(root, Vector3(W / 2 - 2.5, EXP_Y + WALL_H + SLAB / 2, H / 2), Vector3(W + 5.4, SLAB, H + 0.8), Color(0.75, 0.75, 0.73))
+	var parts := FloorPlan.build(root, plan, EXP_Y, WALL_H, WALL_T, seed_v)
 	var cab := build_cab(root, CAB_FRONT, wc)
-	# Dim, flickery-looking lights get redder the deeper you go.
+	# The stairwell: standing anywhere in its cell counts as being on the stairs.
+	var stairs := {}
+	for r in plan.rooms:
+		if r.kind == "stairwell":
+			var sc := Vector2i(r.x, r.y)
+			stairs = {"zone_c": cell_center(sc, EXP_Y + 1.0), "zone_h": Vector3(2.6, 1.6, 2.6), "cell": sc}
+			Level.label(root, "STAIRS\nE: up / down", cell_center(sc, EXP_Y + 2.3), 40, Color(1.0, 0.85, 0.3))
+			break
+	# Ceiling lights get redder the deeper you go and flicker near midnight.
 	var lights: Array[OmniLight3D] = []
 	var col := light_color(f, 0.0)
 	var cells: Array[Vector3] = []
@@ -366,7 +369,6 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 			var c := Vector2i(x, y)
 			if c.distance_to(Vector2(0, 0)) >= 3.0:
 				cells.append(cell_center(c, EXP_Y + 1.0))
-			Level.label(root, cell_name(c), cell_center(c, EXP_Y + 2.9), 36, Color(0.8, 0.8, 0.85, 0.7))
 			if x % 2 == 0 and y % 2 == 0:
 				var o := OmniLight3D.new()
 				o.position = cell_center(c, EXP_Y + WALL_H - 0.5)
@@ -375,5 +377,5 @@ static func build(parent: Node3D, f: int, seed_v: int) -> Dictionary:
 				o.omni_range = 13
 				root.add_child(o)
 				lights.append(o)
-	Level.label(root, "FLOOR %d" % int(d.number), Vector3(CELL * 0.5, EXP_Y + 2.6, 0.3), 72, col)
-	return {"root": root, "maze": maze, "cab": cab, "lights": lights, "cells": cells, "floor": f}
+	Level.label(root, "%s - FLOOR %d" % [String(sr.name).to_upper(), int(d.number)], Vector3(CELL * 0.5, EXP_Y + 2.9, 1.8), 56, col)
+	return {"root": root, "maze": plan, "cab": cab, "stairs": stairs, "lights": lights, "cells": cells, "floor": f, "parts": parts}

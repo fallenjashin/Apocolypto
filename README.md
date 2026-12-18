@@ -23,26 +23,33 @@ Everything is gray boxes on purpose. Don't add art until that answer is yes.
 | Hold right click | Grab and carry |
 | Esc | Free the mouse (click to recapture) |
 | B | Open the military store (on the roof only) |
-| E | Use the panel inside an elevator (pick a floor, close/open the doors) |
-| R | Host only: start a new run after winning or losing |
+| E | Use the panel inside an elevator (pick a floor, close/open the doors), a stairwell, or a zipline post |
+| F | Flashlight on/off (25 s battery, charges back up while off) |
+| E (on a floor) | Close or open the nearest door, or flip the breaker box |
+| R | Host only: start a new run after the crew is overrun |
 
 ## The run
 
-A run is **4 days**. Each day is **10 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
+A run has **no last day**. The crew works together to survive as many days as it can, and **days survived is the team's score**.
+Each day is **10 real minutes**, shown as game time from **6:00 AM (dawn) to midnight**, and has a **quota** you must earn before it ends.
 The sky dims through the afternoon and the floor lights get dimmer, redder and flickery as midnight approaches.
 
-| Day | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| Quota | $300 | $500 | $750 | $1,000 |
+| Day | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | then |
+|---|---|---|---|---|---|---|---|---|---|
+| Quota | $300 | $500 | $750 | $1,000 | $1,250 | $1,550 | $2,450 | $3,800 | +25% a day |
+
+The climbing quota is what pushes the crew deeper: the top floors' Skitters can't keep up for long, so later days
+mean the lower floors and the far sites, where the valuable (and dangerous) specimens live.
 
 - **Earned today** counts toward the quota and resets every day. The **bank** keeps everything you've ever earned (it's what the store spends).
   Earn more than the quota and the surplus stays in the bank.
-- Miss the quota by even $1 when the clock hits zero and the run ends: **OVERRUN**.
-- Make it and you get a **day summary** (12 seconds), then the next day starts: the floors close and the crew is back on the roof with full prods.
-- Make the day 4 quota and you **win**. The host presses **R** to start a fresh run.
+- Miss the quota by even $1 when the clock hits zero and the run ends: **OVERRUN**. The screen shows how many days the crew survived.
+- Make it and you get a **day summary** (12 seconds) with tomorrow's quota, then the next day starts: the floors close and the crew is back on the roof with full prods.
+- Each computer remembers its own **best run** (in `user://record.cfg`) and shows "NEW RECORD" when a run beats it. Test modes never touch that file.
+  The host presses **R** to start a fresh run.
 - The host's computer owns the clock; everyone else counts down locally and is corrected twice a second.
 - Day 1 starts with a 16-second wait so the opening cinematic can play. Later days start after 6 seconds.
-- All the numbers (`QUOTAS`, `DAY_SECONDS`, and so on) are at the top of `scripts/game.gd`. They're a first guess. Tune them after playtests.
+- All the numbers (`FIRST_QUOTAS`, `QUOTA_GROWTH`, `DAY_SECONDS`, and so on) are at the top of `scripts/game.gd`. They're a first guess. Tune them after playtests.
 
 ## The military store
 
@@ -67,12 +74,12 @@ Each species has a temper that changes what the crew has to do. The crosshair re
 |---|---|---|---|
 | Skitter | Skittish | One player can walk right up (flees inside 4.5 m). Two or more nearby and it flees from 8 m, 40% faster. | Approach one at a time; the rest hang back |
 | Brute | Territorial | Never flees. Once stunned, it hunts whoever stunned it for 10 s, faster than it walks but slower than your walk, and shoves them on contact (drops what they carry). | The stunner leads it away while someone else grabs |
-| Glimmer | Shy | Faster than a sprint (10 vs 8). **Blinks:** when a player gets within 9 m it flickers for 0.25 s, then teleports to a spot at least 10 m from everyone (5 s cooldown). A stun during the flicker cancels it. Freezes solid only while 2+ players have it near the middle of their view (within 16 m), and a frozen Glimmer can't blink. **Volatile:** when its stun wears off it has a 3 s fuse, and if nobody stuns it again it explodes. The loot is lost and everyone within 7 m is thrown back and drops what they carry. | Two people stare to pin it, one closes in. Keep a prod charge ready for the re-stun |
+| Glimmer | Shy | Faster than a sprint (10 vs 8). **Blinks:** when a player gets within 9 m it flickers for 0.25 s, then teleports to a spot at least 10 m from everyone (5 s cooldown). A stun during the flicker cancels it. Freezes solid while a switched-on **flashlight** beam is on it (within 14 m, a 12 degree cone, and walls block the light), and a frozen Glimmer can't blink. **Volatile:** when its stun wears off it has a 3 s fuse, and if nobody stuns it again it explodes. The loot is lost and everyone within 7 m is thrown back and drops what they carry. | One player pins it in the flashlight beam, another closes in with the prod. Watch the battery, and keep a prod charge ready for the re-stun |
 
 Fleeing specimens look for open space ahead, so they can't be pinned against walls or run off roof edges and down holes.
 Specimens that get dropped away from their spawn spot walk back to it along the maze route (breadth-first search on the maze grid).
 
-Tells: a hunting Brute pulses red ("ENRAGED!") a frozen Glimmer glows white ("FROZEN"), and a Glimmer on its fuse blinks faster and faster ("UNSTABLE"). Looks ignore walls for now.
+Tells: a hunting Brute pulses red ("ENRAGED!") a frozen Glimmer glows white ("FROZEN (in the light)"), and a Glimmer on its fuse blinks faster and faster ("UNSTABLE").
 Numbers are at the top of `scripts/specimen.gd`. They're a first guess. Tune them after playtests.
 
 ## The elevator and the floors
@@ -80,7 +87,7 @@ Numbers are at the top of `scripts/specimen.gd`. They're a first guess. Tune the
 The roof has an elevator (the grey box). Step inside and press **E**: pick a floor, or close/open the doors.
 Everyone standing in the cab rides together, **and so does any loot in there with them**. That is how you bring catches up to the roof pen.
 
-- Only one floor exists at a time, and it is nowhere near what the building looks like from outside. It is a **maze of 6 m cells** grown from a seed, so every peer builds the same one without sending the layout.
+- Only one floor exists at a time. Since build 18 it is a **real floor plan** (hallways and rooms, see below) on a grid of 6 m cells, drawn from a seed, so every peer builds the same one without sending the layout.
 - Floors are data. Floors 10, 9 and 8 are your design (75/20/5, 30/50/20, 30/30/40 skitter/brute/glimmer). Floors 7 and 6 are my extrapolation.
 - Leaving a floor closes it: whatever you left behind is gone. A new descent grows a fresh maze with a fresh set of specimens.
 - The elevator only runs while the day's clock is running, and a floor can only be opened while nobody is on a different one.
@@ -121,7 +128,9 @@ The sounds are generated in code (no audio files yet). Timing is at the top of `
 | `scripts/player.gd` | First-person movement, prod, grab, aim assist |
 | `scripts/specimen.gd` | Species table, struggle physics, flee/wander AI (server only) |
 | `scripts/level.gd` | Builds the roof camp, the building's outer shell, the burning city and the crater in code |
-| `scripts/floors.gd` | Floor data (species mixes), seeded mazes, maze pathfinding, the elevator cab |
+| `scripts/floors.gd` | Floor data (species mixes), pathfinding on the cell grid, the elevator cab, building a floor |
+| `scripts/floorplan.gd` | Floor plans: hallways, rooms, doorways, room types per building, walls and signs |
+| `scripts/props.gd` | Room furniture made of boxes (desks, beds, stalls, shelves, arcade cabinets...) |
 | `scripts/hud.gd` | Menu and HUD |
 | `scripts/intro.gd` | The asteroid-impact opening |
 
@@ -162,6 +171,56 @@ Clients send requests and the host validates them (for example, it checks that y
 - Health 100. Brute slams do 20, a Glimmer explosion up to 35, a Stalker hit 25 (4 hits kills). You heal 8/s on the roof and 4/s shut inside an elevator.
 - Stalkers are hunters (no value, can't be captured, only stunned). None in the morning; more as the night goes on and the deeper the floor. They path through the maze to you, and ignore anyone behind closed elevator doors, but pounding on the doors for 6 s tears them open and jams them for 5 s.
 - Midnight: anyone still on a floor is lost. If at least one person is back on the roof and the quota is met, the day counts, and the military docks 20% of the bank per crew member lost. Nobody back, or the whole crew dead, ends the run. Dead players return the next day.
+
+## Real floor plans (build 18)
+The mazes are gone. Every floor is now laid out like a real building.
+- **Layout:** a 3 m hallway runs down the west side (where the elevator is), down the east side, and across every third row. The space between hallways is cut into rooms of 1 to 3 cells (6 to 18 m), some one row deep and some two. Every room opens onto a hallway through a 2 m doorway, and about a quarter have a second doorway, so there are loops to run around during a chase.
+- **Rooms per building** (`FloorPlan.SITE_ROOMS` and `FloorPlan.KINDS`):
+  - Every floor has a men's and a women's restroom and a stairwell, plus a janitor's closet or supply room.
+  - Our office tower: offices, open offices, conference rooms, break rooms, copy rooms, storage. Deepest floor: boiler room and server room.
+  - Mercy Hospital: patient rooms, wards, nurses' station, operating rooms, pharmacy, waiting room, lab. Deepest: boiler room and morgue.
+  - Grand Mall: clothing, electronics, shoe and toy stores, food court, cafe, stockroom, security office. Deepest: loading dock and boiler room.
+  - Skyline Park: arcade, gift shop, snack bar, staff lockers, first aid, costume storage, ride control, funhouse. Deepest: boiler room and ride control.
+- **Furniture** (`Props.ITEMS`) stands along the walls and never in front of a doorway or in the middle of a cell, so specimens can still walk between cells and spawn spots stay clear. Only the big part of each item is solid, which keeps the physics cheap.
+- **Signs** over every doorway name the room ("Morgue", "Food Court"), so the crew can call out where they are.
+- **Lights** match the building: cold white in the hospital, warm in the mall, pink in the park, and still redder on deeper floors and near midnight.
+- Walls along the same line are merged into one box, so a floor has far fewer nodes than the maze had.
+- `--shot-floors` renders a few small screenshots of each building's first floor.
+
+## Stairwells (build 19)
+- Every floor has a stairwell (yellow STAIRS sign). Stand in it and press **E**: go one floor down, one floor up, or from the top floor climb to the roof (you come out by the roof elevator).
+- Only one floor exists at a time, so going to another floor takes everyone on this floor: they all have to be in the stairwell, and the button says how many are missing. Climbing to the roof doesn't need that (the floor stays open for whoever is still down there).
+- Anything standing in the stairwell, including what you carry, comes along, like in the elevator.
+- No specimens are placed within 12 m of the stairwell you arrive at.
+- Why stairs: they let you go deeper without going back to the roof first, and they still work while a Stalker has jammed the elevator doors.
+- Furniture now stays within 1.55 m of the walls (`Props.MAX_REACH`) and specimens appear within 0.75 m of a cell's centre (`SPAWN_JITTER`), so nothing spawns inside a bed. Beds and operating tables lie along the wall.
+
+## Team survival: no last day (build 20)
+- The 4-day win is gone. The crew survives as many days as it can and the quota keeps climbing: the first four days are $300, $500, $750 and $1,000, then each day is 25% more (rounded to $50).
+- Days survived is the team's score. The run-over screen shows it, and each computer keeps its best run and shows NEW RECORD when you beat it.
+- The day summary shows tomorrow's quota, so the crew can plan which floor or site to hit next.
+- Why: you asked for team play over a scoreboard, with a rising quota that forces the crew onto deadlier monsters. By day 8 or so the home floors can't pay enough, so you have to go deeper and to the far sites.
+
+## Flashlight Glimmer (build 21)
+- Press **F** for a flashlight: a narrow, bright beam on top of the dim head lamp. It runs 25 seconds on a full battery and charges back at half speed while it's off. Every new day starts with it full. The HUD shows the battery.
+- A Glimmer caught in any switched-on beam freezes solid and can't blink. It replaces the old rule (two players staring at it), which felt too close to a famous monster from another game, and it works solo too.
+- Walls and furniture block the beam. The host counts every battery itself, so a hacked client can't keep a beam on forever.
+- The point: one player holds the light while a teammate closes in with the prod, and the battery forces you to time it.
+
+## Doors and the breaker box (build 22)
+- Every doorway now has a real door that swings into its room. Stand within 2 m and press **E** to close or open it. It won't close on anyone or anything standing in the doorway.
+- A closed door is solid, and specimens can't route through it, so you can shut a Brute or a Skitter in a room, or shut yourself in. A Stalker plans straight through closed doors and smashes one open after pounding on it for 3 seconds.
+- Every floor has one **breaker box** in a utility room (boiler room, janitor's closet, supply room, security office or lockers) with an orange BREAKER sign. **E** there cuts or restores the floor's lights.
+- In the dark a Stalker only finds you within 8 m, or 30 m if your flashlight is on. Cutting the power is a way to lose a Stalker, but you have to work by flashlight, and the battery is short.
+- Why: you asked for real places you can interact with. Doors and breakers are things every real building has, and they give the crew choices during a chase.
+
+## Carts and gurneys (build 23)
+- Every floor you open parks two carts in the hallway outside its elevator: mail carts in the office tower, gurneys in the hospital, shopping carts in the mall and supply carts in the amusement park. At most 4 carts exist at once; they all go away when the day ends.
+- **Hold right click** on a cart to push it. It rolls along the floor and is never lifted.
+- Drop a **stunned** specimen within about 1.3 m of a cart and it gets strapped on, two at most. Strapped down, its stun wears off at half speed. Grab it to take it off. If it wakes up, it climbs off (a Glimmer then starts its fuse as usual).
+- Pushing a loaded cart is much faster than carrying: a Brute on a cart slows you to about half speed, against a third of your speed carrying it.
+- Wheel the cart into the elevator, up to the roof and into the pen: whatever is strapped on is sold, and the cart stays for the next trip. The prod passes straight past carts.
+- Why: you asked for real places you can use during play. Hospitals have gurneys and malls have carts, and hauling is the heart of the game, so this gives the crew a way to plan a big haul instead of one specimen per trip.
 
 ## Not in yet (next steps, in order)
 

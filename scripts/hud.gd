@@ -106,7 +106,7 @@ func _ready() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_left = -330
 	help.offset_top = -120
-	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE at the elevator panel or a zipline post\nEsc: menu (main menu, quit)"
+	help.text = "WASD move  ·  Shift sprint  ·  Space jump\nLeft click: stun prod\nHold right click: grab / carry\nB at the military TV: aliens and store\nE: elevator, stairwell or zipline post\nF: flashlight (freezes a Glimmer)\nEsc: menu (main menu, quit)"
 	help.offset_top = -175
 	_build_shop()
 	_build_elevator()
@@ -427,8 +427,8 @@ func open_menu() -> void:
 	menu_open = true
 	menu_root.visible = true
 	var host: bool = game.multiplayer.is_server()
-	menu_note.text = "Day %d of %d  ·  bank $%d.\nMain menu ends this run%s. The whole opening plays again the next time you host." % [
-		game.day, Game.DAYS, game.credits, " for everyone" if host else " for you (the crew keeps playing)"]
+	menu_note.text = "Day %d  ·  bank $%d.\nMain menu ends this run%s. The whole opening plays again the next time you host." % [
+		game.day, game.credits, " for everyone" if host else " for you (the crew keeps playing)"]
 
 
 func close_menu() -> void:
@@ -455,7 +455,7 @@ func refresh_elevator() -> void:
 	for c in elevator_list.get_children():
 		elevator_list.remove_child(c)
 		c.queue_free()
-	if where != 1:
+	if where >= 0 and where != 1:
 		var site := Level.site_of_slot(where)
 		var pay: float = Level.SITES[site].pay
 		elevator_title.text = "ELEVATOR  ·  %s" % ("roof" if site == 0 else Level.SITES[site].name)
@@ -495,6 +495,28 @@ func refresh_elevator() -> void:
 		btn.tooltip_text = problem
 		btn.pressed.connect(func(): game.request_travel.rpc_id(1, -1))
 		elevator_list.add_child(btn)
+	elif game.in_stairwell(p.global_position):
+		elevator_title.text = "STAIRWELL  ·  floor %d" % int(Floors.LIST[game.active_floor].number)
+		for dir in [-1, 1]:
+			var target := Floors.stair_target(game.active_floor, dir)
+			if target == Floors.NO_FLOOR:
+				continue
+			var sbtn := Button.new()
+			sbtn.custom_minimum_size = Vector2(320, 44)
+			if target == Floors.ROOF:
+				sbtn.text = "Climb up to the roof"
+			else:
+				sbtn.text = "%s to floor %d" % ["Go down" if dir > 0 else "Go up", int(Floors.LIST[target].number)]
+			var problem := game.stairs_problem(p, dir)
+			sbtn.disabled = problem != ""
+			sbtn.tooltip_text = problem
+			sbtn.pressed.connect(func(): game.request_stairs.rpc_id(1, dir))
+			elevator_list.add_child(sbtn)
+		var note := Label.new()
+		note.text = "Changing floors takes everyone on this floor: they all need to be in the stairwell."
+		note.add_theme_font_size_override("font_size", 14)
+		note.modulate = Color(1, 1, 1, 0.7)
+		elevator_list.add_child(note)
 	if where >= 0:
 		var closed: bool = game.doors[where]
 		var dbtn := Button.new()
@@ -665,7 +687,7 @@ func zap() -> void:
 func run_changed(msg: String) -> void:
 	toast(msg)
 	if shop_open:
-		if game.phase == Game.Phase.WON or game.phase == Game.Phase.LOST:
+		if game.phase == Game.Phase.LOST:
 			game.close_shop()
 		else:
 			refresh_shop()
@@ -690,8 +712,8 @@ func _top_text() -> String:
 	var met := "   QUOTA MET" if g.earned_today >= g.quota() else ""
 	var crew := g.players_root.get_child_count()
 	var alive := g.alive_players().size()
-	return "DAY %d / %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
-		g.day, Game.DAYS, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
+	return "DAY %d   ·   %s\nQuota today: $%d / $%d%s\nBank: $%d   ·   Delivered: %d   ·   Crew alive: %d/%d" % [
+		g.day, clock, g.earned_today, g.quota(), met, g.credits, g.delivered, alive, crew]
 
 
 func _banner_text() -> String:
@@ -703,14 +725,14 @@ func _banner_text() -> String:
 				return ""   # day 1's long wait is for the opening cinematic: keep the view clear
 			return "DAY %d  ·  QUOTA $%d\nThe clock starts in %d" % [g.day, g.quota(), ceili(g.phase_t)]
 		Game.Phase.SUMMARY:
-			return "DAY %d COMPLETE\nEarned $%d  (quota $%d)\nBank: $%d  ·  Day %d starts in %d" % [
-				g.day, g.earned_today, g.quota(), g.credits, g.day + 1, ceili(g.phase_t)] + ("\n" + g.day_note if g.day_note != "" else "")
-		Game.Phase.WON:
-			return "YOU MADE IT\nAll %d quotas met. %d specimens delivered.\nBank: $%d\n%s%s" % [
-				Game.DAYS, g.delivered, g.credits, g.day_note + "\n" if g.day_note != "" else "", host_hint]
+			return "DAY %d SURVIVED\nEarned $%d of $%d  ·  Bank $%d\nDay %d quota: $%d, starts in %d" % [
+				g.day, g.earned_today, g.quota(), g.credits, g.day + 1, Game.quota_for(g.day + 1), ceili(g.phase_t)] \
+				+ ("\n" + g.day_note if g.day_note != "" else "")
 		Game.Phase.LOST:
-			return "RUN OVER  ·  DAY %d\n%s\n%d specimens delivered.\n%s" % [
-				g.day, g.lost_reason, g.delivered, host_hint]
+			var n := g.days_survived()
+			var best := "NEW RECORD for this computer!" if g.new_record else "Best on this computer: %d day%s" % [g.best_days, "" if g.best_days == 1 else "s"]
+			return "RUN OVER\nYour crew survived %d day%s\n%s\n%s\n%s" % [
+				n, "" if n == 1 else "s", g.lost_reason, best, host_hint]
 	return ""
 
 
@@ -728,7 +750,7 @@ func _process(delta: float) -> void:
 	var low_clock: bool = game.phase == Game.Phase.PLAYING and game.time_left < 30.0
 	top_lbl.modulate = Color(1.0, 0.55, 0.5) if low_clock else Color.WHITE
 	banner_lbl.text = _banner_text()
-	var run_over: bool = game.phase == Game.Phase.WON or game.phase == Game.Phase.LOST
+	var run_over: bool = game.phase == Game.Phase.LOST
 	dim_rect.color.a = 0.5 if run_over else 0.0
 	cross_lbl.visible = not run_over
 	var p := game.local_player()
@@ -749,14 +771,27 @@ func _process(delta: float) -> void:
 		store_hint = ""
 	if game.cab_of(p.global_position) >= 0 and not elevator_open:
 		store_hint += "\nPress E to use the elevator"
+	elif not game.in_stairwell(p.global_position) and game.active_floor >= 0:
+		if game.near_breaker(p.global_position):
+			store_hint += "\nPress E to %s" % ("cut the power (Stalkers can't see far in the dark)" if game.power else "turn the power back on")
+		else:
+			var rd: int = game.room_door_near(p.global_position)
+			if rd >= 0:
+				store_hint += "\nPress E to %s the door" % ("open" if game.room_door_closed(rd) else "close")
 	var zdest := Level.zip_dest(p.global_position)
 	if zdest >= 0 and game.cab_of(p.global_position) < 0 and not p.zipping:
 		var z: Dictionary = Level.SITES[zdest]
 		store_hint += "\nPress E to zipline to %s" % z.name
 		if zdest > 0:
 			store_hint += "  (difficulty %d/4, pays x%s, more Stalkers)" % [int(z.level), str(z.pay)]
-	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, store_hint]
+	var lit := roundi(10.0 * p.torch / Player.TORCH_SECONDS)
+	var torch_line := "\nFlashlight [%s%s] %s" % ["#".repeat(lit), ".".repeat(10 - lit), "ON" if p.torch_on else "F to switch on"]
+	bottom_lbl.text = "%s\nHealth [%s] %d\nProd charges [%s]%s%s%s" % [game.location_name(p), hp_bar, ceili(hp_now), bar, recharge, torch_line, store_hint]
 	var held := game.held_spec_of(p.peer_id)
+	if held and held.is_cart:
+		target_lbl.text = "Pushing the %s (%s). Wheel it into the elevator, then into the pen on the roof." % [
+			held.spec.label, "empty" if held.load_n == 0 else "%d strapped on" % held.load_n]
+		return
 	if held:
 		var n := held.held_by.size()
 		var state := ""
@@ -772,6 +807,9 @@ func _process(delta: float) -> void:
 	var t := p.look_target(Player.GRAB_RANGE + 1.0)
 	if t == null:
 		target_lbl.text = ""
+	elif t.is_cart:
+		target_lbl.text = "%s  %s\n%s" % [t.spec.label.to_upper(), "empty" if t.load_n == 0 else "%d of %d strapped on" % [t.load_n, Specimen.CART_MAX],
+			Specimen.TEMPERS.cart.hint]
 	elif bool(t.spec.get("hostile", false)):
 		if t.is_stunned():
 			target_lbl.text = "STALKER  STUNNED %.1fs. Get away or get to the elevator!" % t.stun_left

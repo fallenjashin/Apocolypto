@@ -10,10 +10,14 @@ const PORT := 7777
 const MAX_PLAYERS := 4
 const RESPAWN_DELAY := 20.0
 
-# The run: DAYS days. Each day you must earn that day's quota before the clock runs out.
-# Surplus earnings stay in the bank (to be spent in the store); the quota resets every day.
-const DAYS := 4
-const QUOTAS := [300, 500, 750, 1000]
+# The run never ends on its own: the crew survives as many days as it can. Each day you must earn
+# that day's quota before the clock runs out, and the quota keeps climbing, so later days push the
+# crew down to the deeper floors and the far sites where the dangerous, valuable specimens live.
+# Days survived is the team's score. Surplus earnings stay in the bank (to be spent in the store).
+const FIRST_QUOTAS := [300, 500, 750, 1000]
+const QUOTA_GROWTH := 1.25   # after the first days, each day's quota is this times the day before
+const QUOTA_STEP := 50       # quotas are rounded to a multiple of this
+const RECORD_PATH := "user://record.cfg"   # this computer's best run, in days survived
 const DAY_SECONDS := 600.0   # one day, dawn (6 AM) to midnight, in real seconds
 const MAX_HP := 100.0
 const DEATH_CUT := 0.20          # each death costs this share of the bank at the end of the day
@@ -22,12 +26,21 @@ const CAB_HEAL := 4.0            # ...and while shut in an elevator
 const DOOR_FORCE_SECONDS := 6.0  # a hunter pounding on closed doors this long tears them open
 const DOOR_LOCK_SECONDS := 5.0   # after that the doors are jammed open for this long
 const STALKER_INTERVAL := 4.0
+const CARTS_MAX := 4             # carts in the world at once (each floor you open parks two by its elevator)
+const ROOM_DOOR_REACH := 2.0     # how close you stand to a room door to open or close it with E
+const ROOM_DOOR_CLEAR := 0.9     # a door won't close on anything closer than this to its middle
+const ROOM_DOOR_FORCE := 3.0     # a hunter pounding on a closed room door this long smashes it open
+const BREAKER_REACH := 1.8
+const DARK_HUNT_RANGE := 8.0     # with the power cut, a Stalker only finds you this close...
+const LIT_HUNT_RANGE := 30.0     # ...unless your flashlight is on
+const SPAWN_JITTER := 0.75      # specimens appear up to this far from a cell's centre (furniture stays further out)
+const STAIR_SPREAD := 0.9       # how far from the stairwell's centre people and cargo arrive
 const BRIEFING_SECONDS := 6.0
 const FIRST_BRIEFING_SECONDS := 24.0   # day 1 waits for the asteroid, the panic and the helicopter drops
 const SUMMARY_SECONDS := 12.0
 ## DINNER comes before everything else: the quiet evening on the roof. The day clock is not running
 ## and nothing can happen until somebody sits down with the wife (see request_begin_evening).
-enum Phase { BRIEFING, PLAYING, SUMMARY, WON, LOST, DINNER }
+enum Phase { BRIEFING, PLAYING, SUMMARY, LOST, DINNER }
 
 var players_root: Node3D
 var specimens_root: Node3D
@@ -56,9 +69,16 @@ var doors := [false, false, false, false, false]   # elevator doors closed? See 
 var hp := {}                  # peer id -> health. The host is the truth; others get copies
 var dead := {}                # peer id -> true once killed (until the next day)
 var deaths_today := 0         # host only
+var torch_charge := {}        # host only: peer id -> flashlight battery, counted here so a client can't fake it
+var best_days := 0            # this computer's record (days survived), loaded from RECORD_PATH
+var new_record := false       # the run that just ended beat best_days
+var run_noted := false        # the end of this run has been counted toward the record
 var zipping := {}             # host only: peer id -> seconds left on its zipline ride
 var door_lock := 0.0          # host only
 var door_bash := 0.0          # host only
+var room_doors := PackedByteArray()   # the active floor's room doors: 1 = closed (host decides, everyone copies)
+var room_bash := {}           # host only: door index -> seconds a hunter has been pounding on it
+var power := true             # the active floor's lights (the breaker box)
 var stalker_t := 0.0          # host only
 var lost_reason := ""         # why the run ended (shown on the loss screen)
 var day_note := ""            # extra line for the day summary (deaths and the bank cut)
@@ -95,9 +115,11 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	hud.run_changed("")
 	var args := OS.get_cmdline_user_args()
-	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner"]:
+	for a in ["--autotest-host", "--autotest-join", "--selftest", "--shot", "--shot-hud", "--shot-dinner", "--shot-floors"]:
 		if a in args:
 			test_mode = a
+	if test_mode == "":
+		_load_record()   # tests always start from a blank record
 	match test_mode:
 		"--autotest-host": _autotest_host()
 		"--autotest-join": _autotest_join()
@@ -105,6 +127,7 @@ func _ready() -> void:
 		"--shot": _shot()
 		"--shot-hud": _shot_hud()
 		"--shot-dinner": _shot_dinner()
+		"--shot-floors": _shot_floors()
 
 
 func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
@@ -119,7 +142,7 @@ func _make_spawner(n: String, path: String, fn: Callable) -> MultiplayerSpawner:
 func _setup_input() -> void:
 	var keys := {"fwd": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"jump": KEY_SPACE, "sprint": KEY_SHIFT, "menu": KEY_ESCAPE,
-		"shop": KEY_B, "interact": KEY_E}
+		"shop": KEY_B, "interact": KEY_E, "torch": KEY_F}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -239,29 +262,40 @@ func roof_spawn(id: int) -> Vector3:
 
 func _spawn_specimen_node(data: Variant) -> Node:
 	var s := Specimen.new()
-	s.setup(data[0], data[1], data[2], self)
+	s.setup(data[0], data[1], data[2], self, int(data[3]) if data.size() > 3 else 0)
 	return s
 
 
 ## Server only. Puts one specimen on the active floor, on a random open cell away from
 ## the crew. Does nothing when no floor is open.
-func spawn_specimen(sp: String, min_player_dist := 12.0) -> void:
+func spawn_specimen(sp: String, min_player_dist := 12.0, avoid := Specimen.NO_PLAN) -> void:
 	if active_floor < 0 or floor_info.is_empty():
 		return
-	var cells: Array = floor_info.cells
-	var pos: Vector3 = cells.pick_random()
-	for attempt in 12:
+	# First the cells far enough from every player and from where the crew is about to arrive
+	# (the stairwell). The margin covers the jitter below, so a spawn can't drift back inside.
+	var margin := SPAWN_JITTER * 1.5
+	var ok: Array = []
+	for c in floor_info.cells:
+		var good := true
+		for pl in players_root.get_children():
+			if (pl as Node3D).global_position.distance_to(c) < min_player_dist + margin:
+				good = false
+		if is_finite(avoid.x) and avoid.distance_to(c) < min_player_dist + margin:
+			good = false
+		if good:
+			ok.append(c)
+	if ok.is_empty():
+		ok = floor_info.cells   # a tiny floor packed with people: anywhere will have to do
+	var pos: Vector3 = ok.pick_random()
+	for attempt in 12:   # then try not to stack two specimens on one spot
 		var clear := true
 		for s in specimens():
 			if s.global_position.distance_to(pos) < 2.0:
 				clear = false
-		for c in players_root.get_children():
-			if (c as Node3D).global_position.distance_to(pos) < min_player_dist:
-				clear = false
 		if clear:
 			break
-		pos = cells.pick_random()
-	pos += Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5))
+		pos = ok.pick_random()
+	pos += Vector3(randf_range(-SPAWN_JITTER, SPAWN_JITTER), 0.0, randf_range(-SPAWN_JITTER, SPAWN_JITTER))
 	next_spec_id += 1
 	specimen_spawner.spawn(["S%d" % next_spec_id, sp, pos])
 
@@ -369,6 +403,97 @@ func _travel(p: Player, target: int) -> void:
 		_broadcast("The crew rides up to the roof." if up_site == 0 else "The crew rides up to the %s roof." % Level.SITES[up_site].name)
 
 
+# --- The stairwell -------------------------------------------------------------
+# Every floor has a stairwell. It goes one floor up or down in the same building, or up to the
+# roof from the top floor. Only one floor exists at a time, so going to another floor takes
+# the whole crew on this floor: everyone has to be in the stairwell. Anything you carry (or
+# that is standing in the stairwell) comes along, like in the elevator.
+
+func in_stairwell(pos: Vector3) -> bool:
+	return active_floor >= 0 and Floors.in_zone(floor_info.get("stairs", {}), pos)
+
+
+## Why `p` can't take the stairs one floor deeper (dir = 1) or up (dir = -1). "" = they can.
+func stairs_problem(p: Player, dir: int) -> String:
+	if phase != Phase.PLAYING:
+		return "The stairs only matter while the day's clock is running."
+	if is_dead(p.peer_id):
+		return "You can't climb while dead."
+	if not in_stairwell(p.global_position):
+		return "Stand in the stairwell first."
+	var target := Floors.stair_target(active_floor, dir)
+	if target == Floors.NO_FLOOR:
+		return "This is the bottom floor. The stairs don't go any lower."
+	if target >= 0:
+		var missing := 0
+		for c in players_root.get_children():
+			var q := c as Player
+			if not is_dead(q.peer_id) and Level.floor_of(q.global_position.y) != 0 and not in_stairwell(q.global_position):
+				missing += 1
+		if missing > 0:
+			return "Everyone on this floor has to be in the stairwell first (%d missing)." % missing
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_stairs(dir: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var id := _sender()
+	var p := get_player(id)
+	if p == null:
+		return
+	var problem := stairs_problem(p, dir)
+	if problem != "":
+		notify.rpc_id(id, problem)
+		return
+	_take_stairs(dir)
+
+
+## Server only. Moves everyone and everything in the stairwell to the next floor (or the roof).
+func _take_stairs(dir: int) -> void:
+	var target := Floors.stair_target(active_floor, dir)
+	var site := active_site()
+	var src: Vector3 = floor_info.stairs.zone_c
+	var riders: Array[Player] = []
+	for c in players_root.get_children():
+		if in_stairwell((c as Node3D).global_position) and not is_dead((c as Player).peer_id):
+			riders.append(c as Player)
+	var cargo: Array[Specimen] = []
+	var offsets: Array[Vector3] = []
+	for sp in specimens():
+		if in_stairwell(sp.global_position):
+			cargo.append(sp)
+			offsets.append(_spread(sp.global_position - src))
+	if target >= 0:
+		# Park the cargo on the roof for a moment, so closing this floor doesn't delete it.
+		for sp in cargo:
+			sp.global_position = Level.site_origin(site) + Vector3(0, 1.0, 0)
+		_deactivate_floor()
+		_activate_floor(target, true)
+	var dst: Vector3 = floor_info.stairs.zone_c if target >= 0 else Level.roof_cabs[site].zone_c
+	for r in riders:
+		var spot := dst + _spread(r.global_position - src)
+		spot.y = dst.y - 1.0 + 0.05
+		teleport_player.rpc(r.peer_id, spot)
+	for i in cargo.size():
+		var sp := cargo[i]
+		sp.global_position = dst + offsets[i]
+		sp.linear_velocity = Vector3.ZERO
+		sp.home = sp.global_position
+	if target < 0 and players_on_floor() == 0:
+		_deactivate_floor()
+	if target >= 0:
+		_broadcast("The crew takes the stairs %s to floor %d." % ["down" if dir > 0 else "up", int(Floors.LIST[target].number)])
+	else:
+		_broadcast("The crew climbs the stairs to the roof.")
+
+
+## Keeps an arrival close to the middle of the stairwell (or the elevator, on the roof), clear of the stairs.
+func _spread(offset: Vector3) -> Vector3:
+	return Vector3(clampf(offset.x, -STAIR_SPREAD, STAIR_SPREAD), offset.y, clampf(offset.z, -STAIR_SPREAD, STAIR_SPREAD))
+
+
 @rpc("authority", "call_local", "reliable")
 func teleport_player(id: int, pos: Vector3) -> void:
 	var p := local_player()
@@ -380,14 +505,38 @@ func teleport_player(id: int, pos: Vector3) -> void:
 
 
 ## Server only: opens a floor, fills it with specimens in the floor's mix.
-func _activate_floor(idx: int) -> void:
+func _activate_floor(idx: int, arriving_by_stairs := false) -> void:
 	floor_runs += 1
 	var seed_v := hash([day, idx, floor_runs])
 	set_active_floor.rpc(idx, seed_v)
+	var avoid := Specimen.NO_PLAN
+	if arriving_by_stairs and floor_info.has("stairs") and not floor_info.stairs.is_empty():
+		avoid = floor_info.stairs.zone_c
 	var counts := Floors.counts(idx)
 	for sp in counts:
 		for i in counts[sp]:
-			spawn_specimen(sp)
+			spawn_specimen(sp, 12.0, avoid)
+	_spawn_carts(idx)
+
+
+## Server only: two carts parked in the hallway outside the elevator, in the building's
+## own style. Carts brought up to the roof stay there until the day ends, so this stops
+## at CARTS_MAX in all.
+func _spawn_carts(idx: int) -> void:
+	for row in [1, 2]:
+		if carts().size() >= CARTS_MAX:
+			return
+		next_spec_id += 1
+		var at := Floors.cell_center(Vector2i(0, row), Floors.EXP_Y + 0.5)
+		specimen_spawner.spawn(["S%d" % next_spec_id, "cart", at, Floors.site_of(idx)])
+
+
+func carts() -> Array[Specimen]:
+	var out: Array[Specimen] = []
+	for s in specimens():
+		if s.is_cart:
+			out.append(s)
+	return out
 
 
 ## Server only: closes the floor. Anything still down there is lost, like loot left behind.
@@ -415,8 +564,13 @@ func _build_floor(idx: int, seed_v: int) -> void:
 	active_floor = idx
 	floor_seed = seed_v
 	doors[1] = false
+	room_doors = PackedByteArray()
+	room_bash.clear()
+	power = true
 	if idx >= 0:
 		floor_info = Floors.build(world_node, idx, seed_v)
+		room_doors.resize(floor_info.parts.doors.size())
+		floor_info.maze["shut"] = {}
 	_apply_doors()
 
 
@@ -450,6 +604,110 @@ func set_door(where: int, closed: bool) -> void:
 		hud.refresh_elevator()
 
 
+# --- Room doors and the breaker box -------------------------------------------
+
+## The room door nearest to `pos` within reach on the active floor, or -1.
+func room_door_near(pos: Vector3) -> int:
+	if floor_info.is_empty():
+		return -1
+	var best := -1
+	var best_d := ROOM_DOOR_REACH
+	var list: Array = floor_info.parts.doors
+	for i in list.size():
+		var c: Vector3 = list[i].centre
+		var d := Vector2(pos.x - c.x, pos.z - c.z).length()
+		if d < best_d and absf(pos.y - c.y) < 2.0:
+			best_d = d
+			best = i
+	return best
+
+
+func room_door_closed(i: int) -> bool:
+	return i >= 0 and i < room_doors.size() and room_doors[i] == 1
+
+
+## Why door `i` can't be closed right now ("" = it can). Opening always works.
+func room_door_problem(i: int) -> String:
+	if room_door_closed(i):
+		return ""
+	var c: Vector3 = floor_info.parts.doors[i].centre
+	var bodies: Array[Node3D] = []
+	for pl in players_root.get_children():
+		bodies.append(pl)
+	for sp in specimens():
+		bodies.append(sp)
+	for b in bodies:
+		if Vector2(b.global_position.x - c.x, b.global_position.z - c.z).length() < ROOM_DOOR_CLEAR and absf(b.global_position.y - c.y) < 2.0:
+			return "Something is standing in the doorway."
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_room_door(i: int) -> void:
+	if not multiplayer.is_server() or phase == Phase.LOST:
+		return
+	var p := get_player(_sender())
+	if p == null or is_dead(p.peer_id) or i < 0 or i >= room_doors.size() or room_door_near(p.global_position) != i:
+		return
+	var why := room_door_problem(i)
+	if why != "":
+		notify.rpc_id(p.peer_id, why)
+		return
+	set_room_door.rpc(i, not room_door_closed(i))
+
+
+@rpc("authority", "call_local", "reliable")
+func set_room_door(i: int, closed: bool) -> void:
+	_apply_room_door(i, closed)
+
+
+func _apply_room_door(i: int, closed: bool) -> void:
+	if i < 0 or i >= room_doors.size():
+		return
+	room_doors[i] = 1 if closed else 0
+	room_bash.erase(i)
+	var info: Dictionary = floor_info.parts.doors[i]
+	FloorPlan.set_door(info, closed)
+	var dd: Array = floor_info.maze.doors[i]
+	var key := Floors.edge_id(floor_info.maze, dd[0], dd[1])
+	if closed:
+		floor_info.maze.shut[key] = true
+	else:
+		floor_info.maze.shut.erase(key)
+
+
+func near_breaker(pos: Vector3) -> bool:
+	if floor_info.is_empty() or floor_info.parts.breaker.is_empty():
+		return false
+	return pos.distance_to(floor_info.parts.breaker.pos) < BREAKER_REACH + 1.0 \
+		and Vector2(pos.x - floor_info.parts.breaker.pos.x, pos.z - floor_info.parts.breaker.pos.z).length() < BREAKER_REACH
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_breaker() -> void:
+	if not multiplayer.is_server() or phase == Phase.LOST:
+		return
+	var p := get_player(_sender())
+	if p == null or is_dead(p.peer_id) or not near_breaker(p.global_position):
+		return
+	set_power.rpc(not power)
+
+
+@rpc("authority", "call_local", "reliable")
+func set_power(on: bool) -> void:
+	power = on
+	if hud:
+		hud.toast("The lights come back on." if on else "The power is cut. It's dark down here, and dark is safer from a Stalker.")
+
+
+## How far away a hunter can find this player: the whole floor normally, close by in the dark,
+## further if their flashlight gives them away.
+func hunt_range_for(p: Player) -> float:
+	if power or active_floor < 0:
+		return Specimen.HUNT_RANGE
+	return LIT_HUNT_RANGE if torch_lit(p) else DARK_HUNT_RANGE
+
+
 func toggle_elevator() -> void:
 	if hud.elevator_open:
 		close_elevator()
@@ -473,8 +731,19 @@ func toggle_elevator() -> void:
 	if cab_of(p.global_position) < 0 and Level.zip_dest(p.global_position) >= 0 and not p.zipping:
 		request_zip.rpc_id(1)
 		return
-	if cab_of(p.global_position) < 0:
-		hud.toast("Step inside the elevator and press E at its panel, or stand at a zipline post and press E.")
+	if cab_of(p.global_position) < 0 and not in_stairwell(p.global_position):
+		if near_breaker(p.global_position):
+			request_breaker.rpc_id(1)
+			return
+		var rd := room_door_near(p.global_position)
+		if rd >= 0:
+			var why := room_door_problem(rd)
+			if why != "":
+				hud.toast(why)
+			else:
+				request_room_door.rpc_id(1, rd)
+			return
+		hud.toast("Step inside the elevator or the stairwell and press E, or stand at a zipline post and press E.")
 		return
 	if hud.shop_open:
 		close_shop()
@@ -613,6 +882,8 @@ func carry_speed_factor(id: int) -> float:
 	if s == null:
 		return 1.0
 	var m: float = s.spec.mass
+	if s.is_cart:
+		m = Specimen.CART_EMPTY_KG + s.load_kg * Specimen.CART_LOAD_SHARE
 	return clampf(1.0 / (1.0 + m / (35.0 * s.held_by.size() * Shop.carry_strength(upgrades))), 0.35, 1.0)
 
 
@@ -629,7 +900,7 @@ func request_stun(spec_name: String) -> void:
 		return
 	var s := specimens_root.get_node_or_null(spec_name) as Specimen
 	var p := get_player(_sender())
-	if s == null or p == null or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
+	if s == null or p == null or s.is_cart or is_dead(p.peer_id) or p.global_position.distance_to(s.global_position) > 5.0:
 		return
 	s.stun_left = float(s.spec.stun) * Shop.stun_mult(upgrades)
 	s.on_stunned(p.peer_id)
@@ -655,7 +926,8 @@ func request_grab(spec_name: String, on: bool) -> void:
 			var h := s.held_by
 			h.append(id)
 			s.held_by = h
-		_discover(s.species)
+		if not s.is_cart:
+			_discover(s.species)
 	else:
 		_remove_holder(s, id)
 
@@ -671,7 +943,38 @@ func _remove_holder(s: Specimen, id: int) -> void:
 # --- The run: days, quotas, win and lose -------------------------------------
 
 static func quota_for(d: int) -> int:
-	return QUOTAS[clampi(d - 1, 0, QUOTAS.size() - 1)]
+	d = maxi(d, 1)
+	if d <= FIRST_QUOTAS.size():
+		return FIRST_QUOTAS[d - 1]
+	# Capped so a silly day number can't overflow; day 64 already wants hundreds of millions.
+	var q := float(FIRST_QUOTAS[-1]) * pow(QUOTA_GROWTH, mini(d - FIRST_QUOTAS.size(), 60))
+	return roundi(q / QUOTA_STEP) * QUOTA_STEP
+
+
+## Whole days the crew has got through. During the summary the day just ended counts.
+func days_survived() -> int:
+	return day if phase == Phase.SUMMARY else day - 1
+
+
+## Every peer keeps its own record of the best run on this computer.
+func _load_record() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(RECORD_PATH) == OK:
+		best_days = maxi(0, int(cf.get_value("run", "best_days", 0)))
+
+
+## Called on every peer when a run ends. Test modes never touch the file on disk.
+func _note_record() -> void:
+	var n := days_survived()
+	new_record = n > best_days
+	if not new_record:
+		return
+	best_days = n
+	if test_mode != "":
+		return
+	var cf := ConfigFile.new()
+	cf.set_value("run", "best_days", best_days)
+	cf.save(RECORD_PATH)
 
 
 func quota() -> int:
@@ -708,6 +1011,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 	hp.clear()
 	dead.clear()
 	deaths_today = 0
+	torch_charge.clear()
 	door_lock = 0.0
 	door_bash = 0.0
 	stalker_t = 0.0
@@ -720,7 +1024,7 @@ func _begin_day(briefing: float, dinner := false) -> void:
 		set_door.rpc(Level.door_slot(s), false)
 	respawn_queue.clear()
 	reset_players.rpc()
-	_broadcast("" if dinner else "Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+	_broadcast("" if dinner else "Day %d. Quota: $%d." % [day, quota()])
 
 
 ## Server only: a new run begins with dinner on the roof, before the asteroid.
@@ -765,7 +1069,7 @@ func _begin_impact() -> void:
 	phase = Phase.BRIEFING
 	phase_t = FIRST_BRIEFING_SECONDS
 	begin_impact.rpc()
-	_broadcast("Day %d of %d. Quota: $%d." % [day, DAYS, quota()])
+	_broadcast("Day %d. Quota: $%d." % [day, quota()])
 
 
 @rpc("authority", "call_local", "reliable")
@@ -855,7 +1159,7 @@ func _state_dict() -> Dictionary:
 	return {"day": day, "phase": int(phase), "phase_t": phase_t, "time_left": time_left,
 		"earned": earned_today, "bank": credits, "delivered": delivered,
 		"upgrades": upgrades, "daylight": daylight_bought,
-		"floor": active_floor, "fseed": floor_seed, "doors": doors,
+		"floor": active_floor, "fseed": floor_seed, "doors": doors, "rdoors": room_doors, "power": power,
 		"hp": hp, "dead": dead, "lost": lost_reason, "note": day_note, "tv": tv_table, "seen": seen.keys()}
 
 
@@ -873,6 +1177,11 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	if st.floor != active_floor or st.fseed != floor_seed:
 		_build_floor(st.floor, st.fseed)
 	doors = st.doors.duplicate()
+	var rd: PackedByteArray = st.get("rdoors", PackedByteArray())
+	for i in mini(rd.size(), room_doors.size()):
+		if rd[i] != room_doors[i]:
+			_apply_room_door(i, rd[i] == 1)
+	power = bool(st.get("power", true))
 	hp = st.hp.duplicate()
 	dead = st.dead.duplicate()
 	lost_reason = st.lost
@@ -888,6 +1197,13 @@ func set_run_state(st: Dictionary, msg: String) -> void:
 	elif tv_table >= 0:
 		Level.restaurant.ensure_after(tv_table)   # no-op while the evening is playing live
 	_apply_doors()
+	if phase == Phase.LOST:
+		if not run_noted:
+			run_noted = true
+			_note_record()
+	else:
+		run_noted = false
+		new_record = false
 	hud.run_changed(msg)
 
 
@@ -942,29 +1258,23 @@ func _end_day() -> void:
 		if not back.has(p):
 			kill_player(p.peer_id, "the night", false)
 	if earned_today < quota():
-		lost_reason = "You earned $%d of the $%d quota." % [earned_today, quota()]
-		phase = Phase.LOST
-		_broadcast("OVERRUN. You missed the day %d quota." % day)
+		_lose("You earned $%d of the $%d quota." % [earned_today, quota()], "OVERRUN. You missed the day %d quota." % day)
 		return
 	day_note = ""
 	if deaths_today > 0:
 		var cut := mini(credits, roundi(credits * minf(1.0, DEATH_CUT * deaths_today)))
 		credits -= cut
 		day_note = "%d crew lost. The military docks $%d from the bank." % [deaths_today, cut]
-	if day >= DAYS:
-		phase = Phase.WON
-		_broadcast("You made it. Every quota met. %s" % day_note)
-	else:
-		phase = Phase.SUMMARY
-		phase_t = SUMMARY_SECONDS
-		_broadcast("Day %d complete. Quota met. %s" % [day, day_note])
+	phase = Phase.SUMMARY
+	phase_t = SUMMARY_SECONDS
+	_broadcast("Day %d survived. Tomorrow's quota: $%d. %s" % [day, quota_for(day + 1), day_note])
 
 
-func _lose(reason: String) -> void:
+func _lose(reason: String, msg := "") -> void:
 	lost_reason = reason
 	time_left = 0.0
 	phase = Phase.LOST
-	_broadcast(reason)
+	_broadcast(msg if msg != "" else reason)
 
 
 # --- Danger: health, death, hunters -----------------------------------------
@@ -1090,6 +1400,19 @@ func _tick_danger(dt: float) -> void:
 			stalker_t = 0.0
 			if hunters().size() < stalker_target(day_progress(), active_floor):
 				spawn_specimen("stalker", 18.0)
+	if active_floor >= 0 and room_doors.size() > 0:
+		for i in room_doors.size():
+			if room_doors[i] == 0:
+				continue
+			var c: Vector3 = floor_info.parts.doors[i].centre
+			var pounding := false
+			for h in hunters():
+				if not h.is_stunned() and Vector2(h.global_position.x - c.x, h.global_position.z - c.z).length() < 1.6:
+					pounding = true
+			room_bash[i] = float(room_bash.get(i, 0.0)) + dt if pounding else maxf(0.0, float(room_bash.get(i, 0.0)) - dt)
+			if room_bash[i] >= ROOM_DOOR_FORCE:
+				set_room_door.rpc(i, false)
+				_broadcast("Something smashed a door open!")
 	if active_floor >= 0 and doors[1] and floor_info.has("cab"):
 		var door_pos: Vector3 = floor_info.cab.door.global_position
 		var pounding := false
@@ -1115,7 +1438,7 @@ func level_of(id: String) -> int:
 ## Why `id` can't be bought right now ("" means it can). Shared by the server's
 ## check and the buttons in the store, so they always agree.
 func buy_problem(id: String) -> String:
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return "The run is over."
 	var lvl := level_of(id)
 	if lvl >= Shop.max_level(id):
@@ -1225,7 +1548,7 @@ func toggle_shop() -> void:
 	if p == null or Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
 		hud.toast("The store is on the home roof. Bring your catch up first.")
 		return
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return
 	if not Level.restaurant.tv_near(p.global_position):
 		_tv_toast()
@@ -1257,7 +1580,7 @@ func toggle_tv() -> void:
 	if p == null or Level.floor_of(p.global_position.y) != 0 or Level.site_of(p.global_position) != 0:
 		hud.toast("The TV is on the home roof. Bring your catch up first.")
 		return
-	if phase == Phase.WON or phase == Phase.LOST:
+	if phase == Phase.LOST:
 		return
 	if not Level.restaurant.tv_near(p.global_position):
 		_tv_toast()
@@ -1310,6 +1633,10 @@ func _update_light() -> void:
 	var t := day_progress()
 	Level.apply_time(t)
 	if floor_info.has("lights"):
+		for l in floor_info.lights:
+			(l as OmniLight3D).visible = power
+		if not power:
+			return
 		var energy := Floors.light_energy(t)
 		var col := Floors.light_color(active_floor, t)
 		var late := smoothstep(0.7, 1.0, t)
@@ -1341,26 +1668,40 @@ func _physics_process(delta: float) -> void:
 	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	tick_run(delta)
+	_tick_torches(delta)
 	clock_sync_t += delta
 	if clock_sync_t >= 0.5:
 		clock_sync_t = 0.0
 		net_clock.rpc(phase_t, time_left)
 		net_health.rpc(hp)
-	var run_over := phase == Phase.WON or phase == Phase.LOST
+	var run_over := phase == Phase.LOST
 	for s in specimens():
 		var hostile := bool(s.spec.get("hostile", false))
 		var pen := Level.pen_site(s.global_position)
-		if pen >= 0 and not hostile:
+		if pen >= 0 and not hostile and not s.is_cart:
 			if not run_over:
 				_deliver(s, pen)
 		elif Level.fell_out(s.global_position.y):
-			if not hostile:
+			if not hostile and not s.is_cart:
 				respawn_queue.append([2.0, s.species])
 			s.queue_free()
 	for entry in respawn_queue:
 		entry[0] -= delta
 	while respawn_queue.size() > 0 and respawn_queue[0][0] <= 0.0:
 		spawn_specimen(respawn_queue.pop_front()[1])
+
+
+## Host only: keeps its own copy of every flashlight battery, fed by the synced on/off switch.
+func _tick_torches(dt: float) -> void:
+	for c in players_root.get_children():
+		var p := c as Player
+		if p:
+			torch_charge[p.peer_id] = Player.step_torch(p.torch_on, torch_charge.get(p.peer_id, Player.TORCH_SECONDS), dt)
+
+
+## Is this player's beam really on? The host only believes the switch while its own count has charge.
+func torch_lit(p: Player) -> bool:
+	return p.torch_on and not is_dead(p.peer_id) and float(torch_charge.get(p.peer_id, Player.TORCH_SECONDS)) > 0.0
 
 
 func _deliver(s: Specimen, site := 0) -> void:
@@ -1420,6 +1761,19 @@ func _autotest_host() -> void:
 		await get_tree().physics_frame
 	print("[host] delivered, credits = %d" % credits)
 	await _wait(1.0)
+	var mate: Player = null
+	for c in players_root.get_children():
+		if c is Player and c.peer_id != 1:
+			mate = c
+	var waited := 0.0
+	while mate != null and not torch_lit(mate) and waited < 4.0:
+		await _wait(0.1)
+		waited += 0.1
+	if mate == null or not torch_lit(mate):
+		print("AUTOTEST HOST: FAIL (the client's flashlight never showed as on here)")
+		get_tree().quit(1)
+		return
+	print("[host] the client's flashlight is on here too (host battery %.1fs)" % torch_charge.get(mate.peer_id, -1.0))
 	credits = 500
 	request_buy.rpc_id(1, "battery")   # the host buys from the roof; the client must see it
 	print("[host] bought a Prod Battery, bank = %d" % credits)
@@ -1461,12 +1815,13 @@ func _autotest_join() -> void:
 	while credits <= 0:
 		await get_tree().process_frame
 	print("[join] ledger synced: credits = %d, delivered = %d" % [credits, delivered])
-	if day != 1 or quota() != QUOTAS[0] or earned_today != credits or phase_t > FIRST_BRIEFING_SECONDS:
+	if day != 1 or quota() != FIRST_QUOTAS[0] or earned_today != credits or phase_t > FIRST_BRIEFING_SECONDS:
 		print("AUTOTEST JOIN: FAIL (run state did not sync: day %d, quota $%d, earned %d, bank %d)" % [
 			day, quota(), earned_today, credits])
 		get_tree().quit(1)
 		return
-	print("[join] run state synced: day %d of %d, quota $%d, earned today $%d" % [day, DAYS, quota(), earned_today])
+	print("[join] run state synced: day %d, quota $%d, earned today $%d" % [day, quota(), earned_today])
+	p.toggle_torch()   # the host checks that it sees this flashlight switch on
 	while level_of("battery") < 1:
 		await get_tree().process_frame
 	if credits != 500 - Shop.cost("battery", 0):
@@ -1513,19 +1868,53 @@ func _selftest() -> void:
 			and Level.SITES[si].pay > Level.SITES[si - 1].pay and Level.SITES[si].danger > Level.SITES[si - 1].danger \
 			and Floors.average_value(Floors.site_floors(si)[0]) * Level.SITES[si].pay > Floors.average_value(Floors.site_floors(si - 1)[0]) * Level.SITES[si - 1].pay
 	_check(sites_ok, "hospital, mall and park each have 3+ floors and get harder, riskier and better paying in that order")
-	print("Mazes:")
+	print("Floor plans:")
 	var m1 := Floors.generate(123, 8, 8)
 	var m2 := Floors.generate(123, 8, 8)
 	var m3 := Floors.generate(124, 8, 8)
-	_check(m1.e == m2.e and m1.s == m2.s, "the same seed always grows the same maze (so every peer builds the same floor)")
-	_check(m1.e != m3.e or m1.s != m3.s, "a different seed grows a different maze")
+	_check(m1.e == m2.e and m1.s == m2.s and m1.sub == m2.sub, "the same seed always draws the same floor plan (so every peer builds the same floor)")
+	_check(m1.e != m3.e or m1.s != m3.s or m1.room != m3.room, "a different seed draws a different floor plan")
 	var connected := true
+	var doored := true
+	var basics := true
+	var deep_ok := true
+	var logic_ok := true
 	for f in Floors.LIST.size():
+		var deepest := Floors.local_index(f) == Floors.site_floors(Floors.site_of(f)).size() - 1
 		for sd in 20:
-			var mz := Floors.generate(sd * 7 + f, Floors.LIST[f].cells.x, Floors.LIST[f].cells.y)
+			var mz := Floors.plan_for(f, sd * 7 + f)
 			if Floors.reachable_cells(mz) != int(mz.w) * int(mz.h):
 				connected = false
-	_check(connected, "every cell of every floor can be reached from the elevator (100 mazes checked)")
+			for r in mz.rooms:
+				if r.doors.is_empty():
+					doored = false
+			if FloorPlan.count_kind(mz, "restroom_m") < 1 or FloorPlan.count_kind(mz, "restroom_w") < 1 or FloorPlan.count_kind(mz, "stairwell") < 1:
+				basics = false
+			if deepest and FloorPlan.count_kind(mz, String(FloorPlan.SITE_ROOMS[Floors.site_of(f)].deep[0])) < 1:
+				deep_ok = false
+			# Every spot on the floor maps to a cell it can actually walk to.
+			for y in mz.h:
+				for x in mz.w:
+					var c := Vector2i(x, y)
+					var at := Floors.cell_of(mz, Floors.cell_center(c))
+					if at != c:
+						logic_ok = false
+	_check(connected, "every cell of every floor can be reached from the elevator (%d plans checked)" % (Floors.LIST.size() * 20))
+	_check(doored, "every room has at least one doorway")
+	_check(basics, "every floor has a men's and a women's restroom and a stairwell")
+	_check(deep_ok, "the deepest floor of each building has its basement rooms (boiler room, morgue, loading dock...)")
+	_check(logic_ok, "standing in the middle of a cell counts as being in that cell")
+	# A room's strip inside a hallway cell counts as the room, not the hallway.
+	var strip_ok := true
+	for dd in m1.doors:
+		var c: Vector2i = dd[0]
+		var d: Vector2i = dd[1]
+		var n := c + d
+		if m1.room[n.y * 8 + n.x] == FloorPlan.HALL:
+			var in_strip := Floors.cell_center(n) - Vector3(d.x, 0, d.y) * (Floors.CELL / 2 - 0.4)
+			if Floors.cell_of(m1, in_strip) != c:
+				strip_ok = false
+	_check(strip_ok, "the part of a room that reaches into a hallway cell still counts as that room")
 	var route := Floors.path(m1, Vector2i(0, 0), Vector2i(7, 7))
 	var steps_ok := route.size() > 1 and route[0] == Vector2i(0, 0) and route[-1] == Vector2i(7, 7)
 	for i in range(1, route.size()):
@@ -1553,16 +1942,295 @@ func _selftest() -> void:
 	var counts := {}
 	var on_floor := true
 	for s in specimens():
+		if s.is_cart:
+			continue
 		counts[s.species] = counts.get(s.species, 0) + 1
 		if absf(s.global_position.y - (Floors.EXP_Y + 1.0)) > 1.5:
 			on_floor = false
 	_check(counts == Floors.counts(0), "the floor is stocked with its mix %s" % str(counts))
+	var near_cab := carts().size() == 2
+	for c in carts():
+		near_cab = near_cab and c.global_position.distance_to(floor_info.cab.zone_c) < 16.0 and c.spec.label == "Mail cart"
+	_check(near_cab, "two mail carts wait in the hallway by the office tower's elevator")
 	_check(on_floor, "every specimen starts standing on the floor")
 	var ray := PhysicsRayQueryParameters3D.create(floor_info.cells[3] + Vector3(0, 2, 0), floor_info.cells[3] + Vector3(0, -2, 0))
-	for sp in specimens():
-		ray.exclude.append(sp.get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+	for sp in specimens_root.get_children():   # (including ones freed this frame, which still have bodies)
+		ray.exclude.append((sp as CollisionObject3D).get_rid())   # a specimen standing on that cell would block the ray (random spawns made this test flaky)
+	for c in players_root.get_children():
+		ray.exclude.append((c as Player).get_rid())
 	var floor_hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the maze")
+	_check(not floor_hit.is_empty() and absf(floor_hit.position.y - Floors.EXP_Y) < 0.1, "there is solid floor under the floor%s" % (
+		"" if floor_hit.is_empty() else " (hit %s at y %.2f)" % [floor_hit.collider.name, floor_hit.position.y]))
+	# The built floor: doorways are open, walls are solid, and no furniture sits on a spawn spot.
+	var fp: Dictionary = floor_info.maze
+	var space := get_world_3d().direct_space_state
+	var skip: Array[RID] = []
+	for sp in specimens():
+		skip.append(sp.get_rid())
+	for pl in players_root.get_children():
+		skip.append((pl as CollisionObject3D).get_rid())
+	var doors_clear := true
+	for dd in fp.doors:
+		var a := Floors.cell_center(dd[0], Floors.EXP_Y + 1.0)
+		var b := Floors.cell_center(dd[0] + dd[1], Floors.EXP_Y + 1.0)
+		for lift in [0.0, 0.8]:
+			var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, lift, 0), b + Vector3(0, lift, 0))
+			q.exclude = skip
+			if not space.intersect_ray(q).is_empty():
+				doors_clear = false
+	_check(doors_clear, "you can walk straight through every doorway on the floor (%d doorways)" % fp.doors.size())
+	var walled := 0
+	var leaks := 0
+	for y in fp.h:
+		for x in fp.w:
+			var c := Vector2i(x, y)
+			for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var n: Vector2i = c + d
+				if n.x >= fp.w or n.y >= fp.h or Floors.open_between(fp, c, d):
+					continue
+				walled += 1
+				var q := PhysicsRayQueryParameters3D.create(Floors.cell_center(c, Floors.EXP_Y + 1.0), Floors.cell_center(n, Floors.EXP_Y + 1.0))
+				q.exclude = skip
+				if space.intersect_ray(q).is_empty():
+					leaks += 1
+	_check(walled > 0 and leaks == 0, "where the plan has a wall there is a real wall (%d checked, %d gaps)" % [walled, leaks])
+	var spots_clear := true
+	for spot in floor_info.cells:
+		var q := PhysicsRayQueryParameters3D.create(spot + Vector3(0, 1.5, 0), spot + Vector3(0, -2, 0))
+		q.exclude = skip
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or absf(hit.position.y - Floors.EXP_Y) > 0.1:
+			spots_clear = false
+	_check(spots_clear, "no furniture stands on a spot where specimens appear")
+	_check(int(floor_info.parts.props) > 20 and floor_info.parts.signs.size() == fp.doors.size(),
+		"rooms are furnished (%d pieces) and every doorway has a sign" % int(floor_info.parts.props))
+	print("Stairwell:")
+	var reach_ok := true
+	for item in Props.ITEMS:
+		if Props.reach(item) > Props.MAX_REACH:
+			reach_ok = false
+			print("    %s reaches %.2f m" % [item, Props.reach(item)])
+	var biggest := 0.0
+	for sp in Specimen.SPECIES:
+		biggest = maxf(biggest, float(Specimen.SPECIES[sp].size) / 2)
+	_check(reach_ok and SPAWN_JITTER + biggest <= Floors.CELL / 2 - Props.MAX_REACH,
+		"furniture stays close to the walls, so specimens never appear inside it")
+	var top := Floors.site_floors(0)
+	_check(Floors.stair_target(top[0], -1) == Floors.ROOF and Floors.stair_target(top[0], 1) == top[1]
+		and Floors.stair_target(top[-1], 1) == Floors.NO_FLOOR and Floors.stair_target(Floors.site_floors(1)[0], 1) == Floors.site_floors(1)[1],
+		"stairs lead one floor down or up in the same building, and up to the roof from the top floor")
+	_check(not floor_info.stairs.is_empty(), "the floor has a stairwell you can stand in")
+	_check(stairs_problem(p, 1) != "", "outside the stairwell the stairs do nothing")
+	var stair_c: Vector3 = floor_info.stairs.zone_c
+	p.global_position = stair_c + Vector3(0.3, -0.95, 0.2)
+	var hauler := specimen_spawner.spawn(["ST1", "skitter", stair_c + Vector3(-0.5, -0.4, 0.5)]) as Specimen
+	_check(stairs_problem(p, 1) == "" and stairs_problem(p, -1) == "", "in the stairwell you can go down a floor, or up to the roof from the top floor")
+	var buddy3 := player_spawner.spawn([3]) as Player
+	buddy3.global_position = Floors.cell_center(Vector2i(0, 0), Floors.EXP_Y + 0.05)
+	_check(stairs_problem(p, 1).contains("1 missing"), "you can't change floors while a crewmate on this floor is outside the stairwell")
+	_check(stairs_problem(p, -1) == "", "but you can still climb to the roof (the floor stays open for them)")
+	buddy3.global_position = stair_c + Vector3(-0.6, -0.95, -0.6)
+	var before_seed := floor_seed
+	var came_along: Array[Specimen] = []
+	for sp in specimens():
+		if in_stairwell(sp.global_position):
+			came_along.append(sp)
+	request_stairs.rpc_id(1, 1)
+	_check(active_floor == top[1] and floor_seed != before_seed, "taking the stairs down opens the next floor")
+	_check(in_stairwell(p.global_position), "the crew arrives in the new floor's stairwell")
+	# (A real crewmate's own game moves them when the teleport arrives; here we do it by hand.)
+	buddy3.global_position = floor_info.stairs.zone_c + Vector3(-0.6, -0.95, -0.6)
+	_check(is_instance_valid(hauler) and not hauler.is_queued_for_deletion() and in_stairwell(hauler.global_position),
+		"loot standing in the stairwell comes along")
+	var crowded := false
+	for sp in specimens():
+		if not came_along.has(sp) and not sp.is_cart and sp.global_position.distance_to(floor_info.stairs.zone_c) < 12.0:
+			crowded = true
+	_check(not crowded, "no specimens are waiting right at the bottom of the stairs")
+	request_stairs.rpc_id(1, -1)
+	_check(active_floor == top[0] and in_stairwell(p.global_position), "and the stairs go back up a floor")
+	buddy3.queue_free()
+	if is_instance_valid(hauler):
+		hauler.queue_free()
+	await get_tree().physics_frame
+	print("Room doors and the breaker box:")
+	for sp in specimens():
+		sp.free()   # the floor's own specimens wander at random; these checks place their own
+	var mz: Dictionary = floor_info.maze
+	var rdl: Array = floor_info.parts.doors
+	var all_open: bool = rdl.size() == mz.doors.size() and rdl.size() > 0
+	for i in rdl.size():
+		all_open = all_open and room_doors[i] == 0 and (rdl[i].shape as CollisionShape3D).disabled
+	_check(all_open, "every doorway has a door, and they all start open (%d doors)" % rdl.size())
+	var swing_ok := true
+	for i in rdl.size():
+		var leaf: Node3D = (rdl[i].hinge as Node3D).get_child(0)
+		var od: Vector2i = mz.doors[i][1]
+		var off: Vector3 = leaf.global_position - (rdl[i].centre as Vector3)
+		swing_ok = swing_ok and off.dot(Vector3(od.x, 0, od.y)) < -0.5
+	_check(swing_ok, "open doors swing into their room, out of the hallway")
+	var di := -1
+	for r in mz.rooms:
+		if r.doors.size() == 1 and di < 0:
+			for k in mz.doors.size():
+				if mz.doors[k][0] == r.doors[0][0] and mz.doors[k][1] == r.doors[0][1]:
+					di = k
+	var dcell: Vector2i = mz.doors[di][0]
+	var ddir: Vector2i = mz.doors[di][1]
+	var dc: Vector3 = rdl[di].centre
+	var outward := Vector3(ddir.x, 0, ddir.y)
+	p.global_position = Vector3(dc.x, Floors.EXP_Y + 0.05, dc.z) + outward * 1.3
+	_check(room_door_near(p.global_position) == di, "standing in front of a door, E reaches that door")
+	var blocker := specimen_spawner.spawn(["RD1", "skitter", dc]) as Specimen
+	_check(room_door_problem(di) != "", "a door won't close on something standing in the doorway")
+	blocker.free()
+	_check(room_door_problem(di) == "", "with the doorway clear it can close")
+	request_room_door.rpc_id(1, di)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(room_door_closed(di) and not (rdl[di].shape as CollisionShape3D).disabled, "E closes it, and the closed door is solid")
+	var dq := PhysicsRayQueryParameters3D.create(dc + outward * 1.0, dc - outward * 1.0)
+	_check(not get_world_3d().direct_space_state.intersect_ray(dq).is_empty(), "nothing gets through a closed doorway")
+	_check(not Floors.open_between(mz, dcell, ddir) and Floors.open_between(mz, dcell, ddir, true),
+		"a closed door cuts the route for specimens, but a hunter still plans through it")
+	_check(Floors.path(mz, dcell, Vector2i(0, 0)).is_empty() and not Floors.path(mz, dcell, Vector2i(0, 0), true).is_empty(),
+		"a one-door room is shut off while its door is closed")
+	var basher := specimen_spawner.spawn(["RD2", "stalker", dc - outward * 1.0]) as Specimen
+	await get_tree().physics_frame
+	_tick_danger(1.0)
+	_check(room_door_closed(di), "a Stalker pounding on it for a moment doesn't get through yet")
+	_tick_danger(ROOM_DOOR_FORCE)
+	_check(not room_door_closed(di) and Floors.open_between(mz, dcell, ddir), "after %d seconds of pounding it smashes the door open" % int(ROOM_DOOR_FORCE))
+	basher.free()
+	request_room_door.rpc_id(1, di)
+	request_room_door.rpc_id(1, di)
+	_check(not room_door_closed(di), "E again opens it")
+	var bk: Dictionary = floor_info.parts.breaker
+	_check(not bk.is_empty() and FloorPlan.POWER_ROOMS.has(mz.rooms[bk.room].kind) and bk.room == FloorPlan.power_room(mz),
+		"the floor has a breaker box in its %s" % (FloorPlan.room_label(mz, bk.room) if not bk.is_empty() else "(none)"))
+	var util_ok := true
+	for f in Floors.LIST.size():
+		for sd in 3:
+			var ufp := Floors.plan_for(f, 900 + sd * 13 + f)
+			util_ok = util_ok and FloorPlan.power_room(ufp) >= 0 and ufp.rooms[FloorPlan.power_room(ufp)].kind != "stairwell"
+	_check(util_ok, "every floor in every building has a utility room to hold its breaker box")
+	p.global_position = Vector3(bk.pos.x, Floors.EXP_Y + 0.05, bk.pos.z)
+	_check(near_breaker(p.global_position) and room_door_near(p.global_position) == -1 or near_breaker(p.global_position),
+		"standing at the breaker box, E reaches it")
+	request_breaker.rpc_id(1)
+	_update_light()
+	_check(not power and not (floor_info.lights[0] as OmniLight3D).visible, "E at the breaker cuts the floor's lights")
+	p.torch_on = false
+	_check(hunt_range_for(p) == DARK_HUNT_RANGE, "in the dark a Stalker only finds you up close (%d m)" % int(DARK_HUNT_RANGE))
+	var far_cell := Vector3.INF
+	for cc in floor_info.cells:
+		var dd2: float = (cc as Vector3).distance_to(p.global_position)
+		if dd2 > DARK_HUNT_RANGE + 3.0 and dd2 < LIT_HUNT_RANGE - 3.0:
+			far_cell = cc
+	var seeker := specimen_spawner.spawn(["RD3", "stalker", far_cell]) as Specimen
+	await get_tree().physics_frame
+	_check(seeker._hunt_target() == null, "a Stalker %.0f m away loses you in the dark" % far_cell.distance_to(p.global_position))
+	p.torch = Player.TORCH_SECONDS
+	p.torch_on = true
+	_check(seeker._hunt_target() == p, "switch your flashlight on and it finds you again")
+	p.torch_on = false
+	seeker.free()
+	request_breaker.rpc_id(1)
+	_update_light()
+	_check(power and (floor_info.lights[0] as OmniLight3D).visible and hunt_range_for(p) == Specimen.HUNT_RANGE, "E again brings the lights back")
+	print("Carts:")
+	for c in carts():
+		c.free()
+	_spawn_carts(active_floor)
+	await get_tree().physics_frame
+	var cart := carts()[0]
+	for c in carts():   # the one further down the hallway, so the other cart isn't in its way
+		if c.global_position.z > cart.global_position.z:
+			cart = c
+	for i in 20:
+		await get_tree().physics_frame
+	var rest_y := cart.global_position.y
+	_check(absf(rest_y - (Floors.EXP_Y + Specimen.CART_SIZE.y / 2)) < 0.1, "a cart rests on its wheels on the floor")
+	_check(carry_speed_factor(1) == 1.0 and Specimen.CART_EMPTY_KG < float(Specimen.SPECIES.skitter.mass), "an empty cart is lighter to push than a Skitter is to carry")
+	p.global_position = Vector3(cart.global_position.x, Floors.EXP_Y + 0.05, cart.global_position.z - 1.6)
+	p.velocity = Vector3.ZERO
+	p.rotation.y = PI   # facing +Z, down the hallway
+	p.head.rotation.x = 0.0
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(cart.name), true)
+	_check(cart.held_by.size() == 1 and held_spec_of(1) == cart, "right click grabs the cart's push bar")
+	var start_z := cart.global_position.z
+	for i in 40:
+		p.global_position.z += 0.06
+		await get_tree().physics_frame
+	_check(cart.global_position.z - start_z > 1.6 and absf(cart.global_position.y - rest_y) < 0.1,
+		"walking pushes it along the floor; it is never lifted (moved %.1f m)" % (cart.global_position.z - start_z))
+	request_grab.rpc_id(1, String(cart.name), false)
+	var cargo1 := specimen_spawner.spawn(["RC1", "brute", cart.global_position + Vector3(0.9, 0.4, 0)]) as Specimen
+	cargo1.stun_left = 6.0
+	for i in 4:
+		await get_tree().physics_frame
+	_check(cargo1.riding == cart and cart.load_n == 1 and cargo1.freeze, "a stunned Brute left beside it gets strapped on")
+	var stun_before := cargo1.stun_left
+	await _wait(1.0)
+	_check(stun_before - cargo1.stun_left < 0.75 and cargo1.riding == cart, "strapped down, its stun wears off at half speed")
+	p.global_position = Vector3(cart.global_position.x, Floors.EXP_Y + 0.05, cart.global_position.z - 1.6)
+	await get_tree().physics_frame
+	request_grab.rpc_id(1, String(cart.name), true)
+	var with_brute := carry_speed_factor(1)
+	var brute_alone := clampf(1.0 / (1.0 + float(Specimen.SPECIES.brute.mass) / (35.0 * Shop.carry_strength(upgrades))), 0.35, 1.0)
+	_check(with_brute > brute_alone + 0.1, "pushing a Brute on a cart is much faster than carrying it (%.2f vs %.2f)" % [with_brute, brute_alone])
+	start_z = cart.global_position.z
+	for i in 30:
+		p.global_position.z += 0.06
+		await get_tree().physics_frame
+	var rel := cargo1.global_position - cart.global_position
+	_check(cart.global_position.z - start_z > 1.0 and Vector2(rel.x, rel.z).length() < 0.5 and rel.y > 0.0,
+		"the Brute rides along on top (cart moved %.1f m, Brute %.2f m off centre)" % [cart.global_position.z - start_z, Vector2(rel.x, rel.z).length()])
+	request_grab.rpc_id(1, String(cart.name), false)
+	var light := specimen_spawner.spawn(["RC2", "skitter", cart.global_position + Vector3(-0.8, 0.4, 0)]) as Specimen
+	var extra := specimen_spawner.spawn(["RC3", "skitter", cart.global_position + Vector3(0.0, 0.4, -1.2)]) as Specimen
+	light.stun_left = 6.0
+	extra.stun_left = 6.0
+	for i in 4:
+		await get_tree().physics_frame
+	_check(light.riding == cart and cart.load_n == Specimen.CART_MAX and extra.riding == null, "it takes two; a third stays on the floor")
+	request_stun.rpc_id(1, String(cart.name))
+	_check(cart.stun_left == 0.0, "the prod does nothing to a cart")
+	request_grab.rpc_id(1, String(light.name), true)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(light.riding == null and not light.freeze and cart.load_n == 1, "grabbing a strapped specimen takes it off the cart")
+	request_grab.rpc_id(1, String(light.name), false)
+	cargo1.stun_left = 0.01
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(cargo1.riding == null and not cargo1.freeze, "a strapped specimen that wakes up gets off")
+	cargo1.stun_left = 6.0
+	for i in 3:
+		await get_tree().physics_frame
+	var bank0 := credits
+	var earned0 := earned_today
+	var deliv0 := delivered
+	var queue0 := respawn_queue.duplicate(true)
+	cart.global_position = Vector3(9.5, 0.6, 9.5)
+	await _wait(0.3)
+	_check(credits > bank0 and (not is_instance_valid(cargo1) or cargo1.is_queued_for_deletion()) and is_instance_valid(cart) and not cart.is_queued_for_deletion(),
+		"wheel it into the pen: the cargo is sold, the cart stays")
+	credits = bank0
+	earned_today = earned0
+	delivered = deliv0
+	respawn_queue = queue0
+	for sp in [light, extra, cart]:
+		if is_instance_valid(sp):
+			sp.free()
+	var looks_ok := true
+	for site in Specimen.CARTS.size():
+		looks_ok = looks_ok and String(Specimen.CARTS[site].label) != ""
+	_check(looks_ok and Specimen.CARTS[1].label == "Gurney" and Specimen.CARTS[2].label == "Shopping cart", "the hospital has gurneys and the mall has shopping carts")
+	p.global_position = floor_info.stairs.zone_c + Vector3(0, -0.95, 0)
+	p.global_position = floor_info.cab.zone_c + Vector3(0, -0.95, 0)
+	await _wait(0.1)
 	_check(travel_problem(p, 1) != "" and travel_problem(p, -1) == "", "from a floor the elevator only goes up")
 	var buddy2 := player_spawner.spawn([2]) as Player
 	buddy2.global_position = stand
@@ -1643,7 +2311,17 @@ func _selftest() -> void:
 	print("Run structure:")
 	_check(earned_today == 40, "a delivery also counts toward today's quota (earned_today=%d)" % earned_today)
 	var qs := [quota_for(1), quota_for(2), quota_for(3), quota_for(4)]
-	_check(qs == QUOTAS and qs[0] < qs[1] and qs[1] < qs[2] and qs[2] < qs[3], "quotas rise every day %s" % str(qs))
+	_check(qs == FIRST_QUOTAS and qs[0] < qs[1] and qs[1] < qs[2] and qs[2] < qs[3], "quotas rise every day %s" % str(qs))
+	var q_rising := true
+	for d in range(1, 80):
+		var a := quota_for(d)
+		var b := quota_for(d + 1)
+		if b < a or a % QUOTA_STEP != 0 or a <= 0:
+			q_rising = false
+	_check(q_rising, "the quota never stops climbing and stays a round number (day 5 $%d, day 10 $%d, day 20 $%d)" % [
+		quota_for(5), quota_for(10), quota_for(20)])
+	_check(quota_for(5) > quota_for(4) and quota_for(1000) > 0 and quota_for(0) == quota_for(1),
+		"there is no last day: day 5 still has a bigger quota, and silly day numbers are safe")
 	new_run(0.1)
 	_check(day == 1 and phase == Phase.BRIEFING and credits == 0 and earned_today == 0 and delivered == 0,
 		"a new run starts at day 1 with an empty bank")
@@ -1674,18 +2352,32 @@ func _selftest() -> void:
 	p.global_position = Vector3(0, Floors.EXP_Y + 0.05, 0)   # the crew is still down in the building
 	p.charges = 0
 	tick_run(SUMMARY_SECONDS + 0.1)
-	_check(day == 2 and phase == Phase.BRIEFING and earned_today == 0 and quota() == QUOTAS[1],
+	_check(day == 2 and phase == Phase.BRIEFING and earned_today == 0 and quota() == FIRST_QUOTAS[1],
 		"day 2 starts fresh with a bigger quota ($%d)" % quota())
 	_check(credits == 340, "the bank carries over between days")
 	_check(specimens().size() == 0 and active_floor == -1, "the next day starts with the floors closed")
 	_check(Level.floor_of(p.global_position.y) == 0 and p.charges == p.max_charges(),
 		"the crew is back on the roof with full prods")
-	day = DAYS
+	day = FIRST_QUOTAS.size()
 	phase = Phase.PLAYING
 	earned_today = quota()
 	time_left = 0.1
 	tick_run(0.2)
-	_check(phase == Phase.WON, "meeting the final quota wins the run")
+	_check(phase == Phase.SUMMARY and days_survived() == 4, "meeting the day 4 quota doesn't end the run: 4 days survived")
+	tick_run(SUMMARY_SECONDS + 0.1)
+	_check(day == 5 and phase == Phase.BRIEFING and quota() == quota_for(5) and quota() > FIRST_QUOTAS[-1],
+		"day 5 starts with a bigger quota ($%d)" % quota())
+	best_days = 2
+	tick_run(BRIEFING_SECONDS + 0.1)
+	earned_today = 0
+	time_left = 0.1
+	tick_run(0.2)
+	_check(phase == Phase.LOST and days_survived() == 4, "missing the day 5 quota ends the run with 4 days survived")
+	_check(best_days == 4 and new_record, "beating this computer's best run is a new record (best %d)" % best_days)
+	_broadcast("again")
+	_check(best_days == 4 and new_record, "the same run isn't counted twice")
+	new_run(0.1)
+	_check(not new_record and best_days == 4, "a new run clears the record banner but keeps the best")
 	net_clock(5.0, 77.0)
 	_check(phase_t == 5.0 and time_left == 77.0, "clock corrections from the host are applied")
 	print("Specimen tempers:")
@@ -1695,7 +2387,7 @@ func _selftest() -> void:
 	p.rotation = Vector3.ZERO
 	p.head.rotation = Vector3.ZERO
 	_check(Specimen.skittish_radius(1) < Specimen.skittish_radius(2), "Skittish: a lone player can get closer than a group can")
-	_check(not Specimen.shy_frozen(1) and Specimen.shy_frozen(2), "Shy: one watcher isn't enough, two freeze it")
+	_check(not Specimen.shy_frozen(0) and Specimen.shy_frozen(1), "Shy: one flashlight beam freezes it, being looked at doesn't")
 	var skit := specimen_spawner.spawn(["K1", "skitter", Vector3(0, 0.5, 3.0)]) as Specimen
 	await get_tree().physics_frame
 	_check(skit._plan_skittish().x != INF and skit._plan_skittish().z > 0.0, "Skittish: one player at 3m still makes it run (directly away)")
@@ -1726,19 +2418,46 @@ func _selftest() -> void:
 	bru.queue_free()
 	var gl := specimen_spawner.spawn(["K3", "glimmer", Vector3(0, 1.8, -6.0)]) as Specimen
 	await get_tree().physics_frame
-	_check(gl.watchers() == 1, "Shy: a player looking straight at it counts as one watcher")
-	_check(gl._plan_shy().x != INF and gl._plan_shy().length() > 1.0 and gl.mood != 2, "Shy: with one watcher it still runs away (not frozen)")
-	p2 = player_spawner.spawn([2]) as Player
-	p2.global_position = Vector3(1, 0.2, 0)
-	p2.rotation = Vector3.ZERO
-	p2.head.rotation = Vector3.ZERO
-	await get_tree().physics_frame
-	_check(gl.watchers() == 2, "Shy: two players looking at it are two watchers")
-	_check(gl._plan_shy() == Vector3.ZERO and gl.mood == 2, "Shy: two watchers freeze it solid")
-	p.head.rotation.y = PI
-	_check(gl.watchers() == 1 and gl._plan_shy().length() > 1.0, "Shy: one watcher looks away and it runs again")
+	p.torch_on = false
+	_check(gl.lit_by() == 0 and gl._plan_shy().length() > 1.0 and gl.mood != 2, "Shy: staring at it with the flashlight off does nothing, it runs")
+	p.torch = Player.TORCH_SECONDS
+	p.toggle_torch()
+	_check(p.torch_on and gl.lit_by() == 1, "Shy: switch the flashlight on (F) and the beam is on it")
+	_check(gl._plan_shy() == Vector3.ZERO and gl.mood == 2, "Shy: caught in one beam it freezes solid")
+	p.head.rotation.y = 0.5
+	_check(gl.lit_by() == 0 and gl._plan_shy().length() > 1.0, "Shy: swing the beam off it and it runs again")
 	p.head.rotation = Vector3.ZERO
-	p2.queue_free()
+	var screen := StaticBody3D.new()
+	var screen_shape := CollisionShape3D.new()
+	var screen_box := BoxShape3D.new()
+	screen_box.size = Vector3(4, 4, 0.3)
+	screen_shape.shape = screen_box
+	screen.add_child(screen_shape)
+	world_node.add_child(screen)
+	screen.global_position = Vector3(0, 1.5, -3.0)
+	await get_tree().physics_frame
+	_check(gl.lit_by() == 0, "Shy: a wall between the beam and the Glimmer blocks the light")
+	screen.queue_free()
+	await get_tree().physics_frame
+	torch_charge[1] = 0.0
+	_check(gl.lit_by() == 0, "Shy: the host keeps its own battery count; a flat battery freezes nothing even if the switch says on")
+	torch_charge[1] = Player.TORCH_SECONDS
+	_check(is_equal_approx(Player.step_torch(true, 10.0, 4.0), 6.0) and Player.step_torch(true, 1.0, 4.0) == 0.0,
+		"the flashlight battery drains one second per second and stops at empty")
+	_check(is_equal_approx(Player.step_torch(false, 10.0, 4.0), 10.0 + 4.0 * Player.TORCH_RECHARGE)
+		and Player.step_torch(false, Player.TORCH_SECONDS, 9.0) == Player.TORCH_SECONDS, "switched off it slowly charges back up, never past full")
+	p.torch = 0.4
+	p.torch_on = false
+	p.toggle_torch()
+	_check(not p.torch_on, "an almost flat flashlight won't switch on")
+	p.torch = 0.01
+	p.torch_on = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(not p.torch_on, "the flashlight switches itself off when the battery runs out")
+	p.torch = Player.TORCH_SECONDS
+	p.reset_for_day()
+	_check(not p.torch_on and p.torch == Player.TORCH_SECONDS, "a new day starts with the flashlight off and fully charged")
 	gl.queue_free()
 	await get_tree().physics_frame
 	print("Glimmer chase, explosion, and homing:")
@@ -1811,14 +2530,14 @@ func _selftest() -> void:
 	bl.global_position = Vector3(spot.x, spot.y + 0.8, spot.z)
 	p.rotation = Vector3.ZERO
 	p.head.rotation = Vector3.ZERO
-	p2 = player_spawner.spawn([2]) as Player
-	p2.global_position = p.global_position + Vector3(0.8, 0, 0)
-	p2.rotation = Vector3.ZERO
-	p2.head.rotation = Vector3.ZERO
+	p.global_position = Vector3(spot.x + 1.5, spot.y - 0.8, spot.z)   # same room, beam pointing west at it
+	p.rotation = Vector3(0, PI / 2.0, 0)
+	p.torch = Player.TORCH_SECONDS
+	p.torch_on = true
 	await get_tree().physics_frame
 	bl._plan_shy(0.1)
-	_check(bl.mood == 2 and bl.blink_t == 0.0, "two watchers freeze it: no warning and no blink even with players close")
-	p2.queue_free()
+	_check(bl.mood == 2 and bl.blink_t == 0.0, "held in a flashlight beam: no warning and no blink even with a player close")
+	p.torch_on = false
 	bl.queue_free()
 	await get_tree().physics_frame
 	print("Danger:")
@@ -2004,7 +2723,7 @@ func _selftest() -> void:
 	_check(phase == Phase.LOST and lost_reason.begins_with("The whole crew"), "the whole crew dying ends it at once")
 	new_run(0.1)
 	tick_run(0.2)
-	day = DAYS
+	day = 3
 	earned_today = quota()
 	credits = 2000
 	p.global_position = roof_a
@@ -2012,7 +2731,7 @@ func _selftest() -> void:
 	kill_player(2, "a test")
 	time_left = 0.1
 	tick_run(0.2)
-	_check(phase == Phase.WON and credits == 1600, "winning on the last day still costs the bank for a death ($2000 -> $%d)" % credits)
+	_check(phase == Phase.SUMMARY and credits == 1600, "surviving a day still costs the bank for a death ($2000 -> $%d)" % credits)
 	mate.queue_free()
 	new_run(0.1)
 	await get_tree().physics_frame
@@ -2442,6 +3161,48 @@ func _selftest() -> void:
 
 
 ## Screenshots of the HUD in each phase of a run (for checking the layout).
+## Renders a few views of the first floor of each building: the hallway by the elevator and
+## some rooms. Small and quick on purpose: SHOT_DIR=... godot --path . -- --shot-floors
+func _shot_floors() -> void:
+	host()
+	var dir := OS.get_environment("SHOT_DIR")
+	if dir == "":
+		dir = "user://"
+	await _wait(1.0)
+	var p := local_player()
+	time_left = DAY_SECONDS
+	for site in Level.SITES.size():
+		var f: int = Floors.site_floors(site)[0]
+		_build_floor(f, 4242 + f)
+		for c in carts():
+			c.free()
+		_spawn_carts(f)   # parked down the hallway in the first view
+		var plan: Dictionary = floor_info.maze
+		var views: Array = [[Floors.cell_center(Vector2i(0, 0)), Vector3(0, 0, 1)]]
+		var shown := {}
+		for r in plan.rooms:
+			if views.size() >= 4 or shown.has(r.kind):
+				continue
+			shown[r.kind] = true
+			# Stand in the doorway looking into the room.
+			var dd: Array = r.doors[0]
+			var c: Vector2i = dd[0]
+			var d: Vector2i = dd[1]
+			var from := Floors.cell_center(c) + Vector3(d.x, 0, d.y) * 2.6
+			views.append([from, -Vector3(d.x, 0, d.y)])
+		var i := 0
+		for v in views:
+			p.global_position = v[0] + Vector3(0, 0.05, 0)
+			p.velocity = Vector3.ZERO
+			var look: Vector3 = v[1]
+			p.rotation.y = atan2(-look.x, -look.z)
+			p.head.rotation.x = -0.12
+			await _wait(0.4)
+			get_viewport().get_texture().get_image().save_png("%s/floor_site%d_%d.png" % [dir, site, i])
+			i += 1
+	get_tree().quit(0)
+
+
 func _shot_hud() -> void:
 	host()
 	var dir := OS.get_environment("SHOT_DIR")
@@ -2455,7 +3216,7 @@ func _shot_hud() -> void:
 		["hud2", Phase.PLAYING, {"day": 2, "earned": 380, "credits": 720, "phase_t": 0.0, "time_left": 18.0}],
 		["hud3", Phase.SUMMARY, {"day": 2, "earned": 540, "credits": 880, "phase_t": 9.0, "time_left": 0.0}],
 		["hud4", Phase.LOST, {"day": 3, "earned": 610, "credits": 910, "phase_t": 0.0, "time_left": 0.0}],
-		["hud5", Phase.WON, {"day": 4, "earned": 1040, "credits": 1500, "phase_t": 0.0, "time_left": 0.0}],
+		["hud5", Phase.SUMMARY, {"day": 6, "earned": 1600, "credits": 4200, "phase_t": 9.0, "time_left": 0.0}],
 	]
 	for st in states:
 		hud.close_shop()
